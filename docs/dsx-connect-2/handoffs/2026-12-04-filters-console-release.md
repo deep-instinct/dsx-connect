@@ -45,3 +45,12 @@ After API responsiveness was restored, the SharePoint start request still spent 
 The lab overlay includes the narrowly patched running route module, updated console functions, and the new `api/scan_preparations.py` module in the same ConfigMap. The rollout interrupted the old metadata-only request; a read-only check before rollout found no SharePoint jobs. No replacement real scan was submitted by the agent. Source profile-filter changes remain outside this targeted deployment.
 
 The full control-plane suite passes (471 passed, 35 optional tests skipped). Browser testing used an in-memory synthetic scope to verify advancing progress and cancellation without creating a real scan job. Preparation is process-local and currently requires a single API process/replica; moving it to durable coordinated worker execution remains future work. On a full rebuilt-image upgrade, reconcile/remove both Python hotfix mounts to avoid overriding newer application code.
+
+## TODO: large-file scanning through `/scan/by_path`
+
+- Extend the scan worker's large-file handling beyond its current size guard (default 2 GiB). Treat this as a `/scan/by_path` staging/transport task rather than increasing `/scan/binary` upload limits.
+- Distinguish the binary transport limit from DSXA's configured scan policy and supported file sizes. Determine which files can use path scanning; path transport must not imply bypassing an engine or policy limit. Report explicit skipped/unsupported outcomes when appropriate.
+- Stage connector content to storage accessible to DSXA, submit the scanner-visible path, and handle transfer progress, bounded disk usage, cancellation, retries, and cleanup after success or failure.
+- Validate with large SharePoint files, including movies, and verify that scan load leaves DSXA health requests responsive.
+
+Incident context: DSXA stopped responding during streamed uploads and logged incomplete chunked request bodies. It recovered after scan consumers were paused and DSXA restarted. Large files are a suspected trigger; a specific file has not been confirmed. Lab scan consumers are currently scaled to zero; their per-pod batch concurrency was reduced from six to one during diagnosis. Restore an appropriate replica count only after reviewing upload handling. The API was not restarted for this incident.

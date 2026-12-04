@@ -23,3 +23,5 @@ For connector and scan procedures, see [Operating Connectors and Scans](../dsx-c
 Table controls, such as filters, refresh, and polling, sit together on the left. Actions, such as comparison and export, form a separate group on the right. Checkbox filter pickers apply their selections only after **Apply filters**; **Cancel** leaves the applied filter unchanged.
 
 The sidebar's refresh icon checks **DSXA reachability** only. Each page has its own refresh controls. A reachable scanner does not, by itself, confirm connector access or successful scans.
+
+The Protected Assets footer uses compact **15 / 30** page-size choices on the left and page navigation on the right. Discovery is cursor-based: page buttons show visited pages and the next reachable page, rather than an invented total or last-page number. The visible row range stays on one line.

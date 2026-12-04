@@ -2101,6 +2101,9 @@
               <div id="selected-scan-menu" popover="auto">
                 <button type="button" id="start-selected-scans">Start Scans</button>
                 <button type="button" id="stop-selected-scans">Stop Scans</button>
+                <hr style="width:100%;border:0;border-top:1px solid var(--line);margin:3px 0" aria-hidden="true">
+                <button type="button" id="enable-selected-monitoring">Enable Monitoring</button>
+                <button type="button" id="disable-selected-monitoring">Disable Monitoring</button>
               </div>
             </div>
             <p id="protected-assets-error" role="status"></p>
@@ -4289,6 +4292,53 @@
       } finally { state.bulkPolling = false; }
     }
 
+    async function setSelectedMonitoring(enabled) {
+      if (state.bulkBusy || !Object.keys(state.bulkSelected).length) return;
+      const scopes = new Map();
+      const skipped = [];
+      for (const selected of Object.values(state.bulkSelected)) {
+        const asset = state.protectedAssets.find((row) => bulkAssetKey(row) === bulkAssetKey(selected)) || selected;
+        const name = asset.display_name || asset.selector;
+        if (!asset.matching_scope_id || asset.coverage_state !== "protected") {
+          skipped.push(`${name}: protection is not enabled`);
+        } else if (Boolean(asset.monitoring_configured) === enabled) {
+          skipped.push(`${name}: monitoring already ${enabled ? "enabled" : "disabled"}`);
+        } else {
+          scopes.set(asset.matching_scope_id, name);
+        }
+      }
+      state.bulkBusy = true;
+      updateScanSelection();
+      const failures = [];
+      let saved = 0;
+      try {
+        for (const [scopeId, name] of scopes) {
+          try {
+            const scope = await fetchJson(`/api/v1/ui/scopes/${encodeURIComponent(scopeId)}`, {
+              method: "PATCH", timeoutMs: 5000,
+              body: JSON.stringify({mode: enabled ? "monitor" : "full_scan"}),
+            });
+            const update = (asset) => asset.matching_scope_id === scope.scope_id
+              ? {...asset, monitoring_configured: scope.enabled && scope.mode === "monitor"} : asset;
+            state.protectedAssets = state.protectedAssets.map(update);
+            state.bulkSelected = Object.fromEntries(Object.entries(state.bulkSelected).map(([key, asset]) => [key, update(asset)]));
+            saved += 1;
+          } catch (error) {
+            failures.push(`${name}: ${error.message}. Refresh to verify the saved setting.`);
+          }
+        }
+        alert([`Monitoring ${enabled ? "enabled" : "disabled"} for ${saved} scopes. ${skipped.length} assets skipped; ${failures.length} failed.`,
+          ...skipped, ...failures,
+          enabled ? "Connector monitoring must also be enabled. Existing files require a full scan." : "Already queued scans are not cancelled."
+        ].join("\n"));
+      } finally {
+        state.bulkBusy = false;
+        renderProtectedAssets();
+        updateScanSelection();
+      }
+      loadProtectedAssets().catch(showProtectedAssetsError);
+    }
+
     async function stopSelectedScans() {
       if (state.bulkBusy) return;
       const jobs = new Map();
@@ -4350,6 +4400,14 @@
     document.getElementById("stop-selected-scans").addEventListener("click", () => {
       selectedScanMenu.hidePopover();
       stopSelectedScans();
+    });
+    document.getElementById("enable-selected-monitoring").addEventListener("click", () => {
+      selectedScanMenu.hidePopover();
+      setSelectedMonitoring(true);
+    });
+    document.getElementById("disable-selected-monitoring").addEventListener("click", () => {
+      selectedScanMenu.hidePopover();
+      setSelectedMonitoring(false);
     });
     async function withTableLoading(tableId, load) {
       const table = document.getElementById(tableId);

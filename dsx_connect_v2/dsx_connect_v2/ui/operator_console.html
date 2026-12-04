@@ -4481,9 +4481,7 @@
           key: "monitoring",
           label: "Monitoring",
           filterHtml: `<div class="column-filter">
-            <select id="protected-filter-monitoring" aria-label="Monitoring configuration filter">
-              <option value="">All</option><option value="on">Configured</option><option value="off">Not configured</option>
-            </select>
+            <button type="button" id="protected-filter-monitoring" aria-label="Monitoring configuration filter" aria-controls="protected-options-panel" aria-haspopup="dialog" aria-expanded="false">All ▾</button>
           </div>`,
           render: (asset) => asset.matching_scope_id
             ? `<label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap" title="Monitor future changes. Connector monitoring must also be enabled; existing files require a full scan.">
@@ -4585,7 +4583,7 @@
       const monitoring = document.getElementById("protected-filter-monitoring");
       if (monitoring) {
         monitoring.value = values.monitoring || "";
-        monitoring.addEventListener("change", () => reloadProtectedAssetsFromFilters());
+        monitoring.addEventListener("click", () => openProtectedOptions("monitoring"));
       }
       document.getElementById("protected-sort-schedule")?.addEventListener("click", () => {
         const filter = document.getElementById("protected-filter-schedule");
@@ -5729,6 +5727,7 @@
     const protectedOptionSets = {
       coverage: {title:"Protection state", options:[["unprotected","Unprotected"],["protected","Protected"],["disabled","Disabled"],["unknown","Unknown"]]},
       schedule: {title:"Schedule", options:[["scheduled","Scheduled"],["paused","Paused"],["none","No schedule"]]},
+      monitoring: {title:"Monitoring", options:[["on","Configured"],["off","Not configured"]]},
     };
     let protectedOptionsKind = null;
     function updateProtectedOptionButtons() {
@@ -5739,7 +5738,7 @@
         const labels = config.options.filter(([value]) => values.includes(value)).map(([,label]) => label);
         const label = !labels.length ? "All" : labels.length <= 2 ? labels.join(", ") : `${labels.length} selected`;
         button.textContent = label + " ▾";
-        button.title = labels.length ? labels.join(", ") : `All ${kind === "coverage" ? "protection" : "schedule"} states`;
+        button.title = labels.length ? labels.join(", ") : `All ${config.title.toLowerCase()} states`;
         button.setAttribute("aria-expanded", String(protectedOptionsKind === kind && document.getElementById("protected-options-panel").matches(":popover-open")));
       }
     }

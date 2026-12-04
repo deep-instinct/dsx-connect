@@ -68,3 +68,5 @@ Existing job/item stages may retry according to the execution pipeline. This is 
 ### Protection-state filters during discovery failures
 
 The Protected/Disabled table filters list saved protection scopes without requiring live connector discovery. Views including unprotected or unknown assets still require discovery. Changing table filters clears rows from the previous query immediately; if loading fails, the console reports that no results have loaded for the selected filters. A refresh failure for an unchanged query may retain its previously loaded rows. The table state filter selects assets; it does not change protection-profile file rules.
+
+Protection state, Schedule, and Monitoring table filters share the same checkbox popover: choose one or more states, then **Apply filters**, or **Cancel** to discard the draft. Selecting all states removes that filter.

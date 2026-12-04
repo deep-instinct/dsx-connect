@@ -48,7 +48,8 @@ The full control-plane suite passes (471 passed, 35 optional tests skipped). Bro
 
 ## TODO: large-file scanning through `/scan/by_path`
 
-- Extend the scan worker's large-file handling beyond its current size guard (default 2 GiB). Treat this as a `/scan/by_path` staging/transport task rather than increasing `/scan/binary` upload limits.
+- Current behavior: scan workers should skip oversized files with an explicit size-limit reason, without attempting a binary upload or blocking normal scan work. Determine the effective limit from the configured worker/DSXA limits (the worker default is 2 GiB).
+- Future behavior: route oversized files into a dedicated queue for consumption by a large-file worker using `/scan/by_path`. Track this as pending/deferred work rather than silently dropping it or treating it as scanned. Define queue contracts, deduplication, retry/backoff, and terminal outcomes. Treat this as a path staging/transport task rather than increasing `/scan/binary` upload limits.
 - Distinguish the binary transport limit from DSXA's configured scan policy and supported file sizes. Determine which files can use path scanning; path transport must not imply bypassing an engine or policy limit. Report explicit skipped/unsupported outcomes when appropriate.
 - Stage connector content to storage accessible to DSXA, submit the scanner-visible path, and handle transfer progress, bounded disk usage, cancellation, retries, and cleanup after success or failure.
 - Validate with large SharePoint files, including movies, and verify that scan load leaves DSXA health requests responsive.

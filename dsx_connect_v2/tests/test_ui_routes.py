@@ -72,8 +72,8 @@ def test_operator_console_page_renders() -> None:
     assert "function protectedConnectorFilterOptions" in response.text
     assert """'<option value="">all</option>'""" in response.text
     assert 'popovertarget="selected-scan-menu"' in response.text
-    assert 'id="start-selected-scans">Start Scans' in response.text
-    assert 'id="stop-selected-scans">Stop Scans' in response.text
+    assert 'id="start-selected-scans" aria-label="Start selected scans">Start' in response.text
+    assert 'id="stop-selected-scans" aria-label="Stop selected scans">Stop' in response.text
     assert 'id="clear-protected-filters"' in response.text
     assert 'data-action="scan-asset-scope"' in response.text
     assert "Cancel Full Scan" in response.text

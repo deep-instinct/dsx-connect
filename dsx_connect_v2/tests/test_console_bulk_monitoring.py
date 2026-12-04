@@ -11,8 +11,9 @@ def test_bulk_monitoring_partial_results(tmp_path):
     script = tmp_path / 'bulk.cjs'
     script.write_text('const assert=require("node:assert/strict");\n' + helper + '''
 function bulkAssetKey(a){return a.selector}
-const row=(selector,scope,coverage='protected',on=false)=>({selector,matching_scope_id:scope,coverage_state:coverage,monitoring_configured:on});
+const row=(selector,scope,coverage='protected',on=false)=>({selector,matching_scope_id:scope,coverage_state:coverage,monitoring_configured:on,monitoring_supported:true});
 let rows=[row('a','s'),row('same-scope','s'),row('already','on','protected',true),row('unprotected',null,'unprotected'),row('disabled','d','disabled'),row('failure','bad')];
+rows.push({...row('unsupported','unsupported'),monitoring_supported:false});
 let state={bulkBusy:false,protectedAssets:rows,bulkSelected:Object.fromEntries(rows.map(a=>[a.selector,a]))};
 let calls=[],alerts=[],renders=0;
 function updateScanSelection(){}
@@ -32,7 +33,7 @@ async function fetchJson(url,options){
  assert.equal(state.bulkSelected.a.monitoring_configured,true);
  assert.equal(state.bulkSelected['same-scope'].monitoring_configured,true);
  assert.equal(state.bulkSelected.failure.monitoring_configured,false);
- assert.equal(alerts[0].summary,'1 scopes updated · 3 assets skipped · 1 failed');
+ assert.equal(alerts[0].summary,'1 scopes updated · 4 assets skipped · 1 failed');
  assert.match(alerts[0].failures[0],/failure: offline/);
  assert.equal(state.bulkBusy,false);
  calls=[];

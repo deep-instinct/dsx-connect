@@ -488,8 +488,27 @@ class ControlPlaneService:
                     },
                 )
 
+    def monitoring_supported(self, integration_id: str) -> bool:
+        integration = self.get_integration_or_404(integration_id)
+        if not integration.capability_monitor:
+            return False
+        instances = self.repo.list_connector_instances(integration_id=integration_id)
+        if not instances:
+            return True  # Manually configured integrations use their declared capability.
+        return any(bool(row.capabilities.get("monitor") or row.capabilities.get("events")) for row in instances)
+
+    def _validate_monitoring_support(self, integration_id: str) -> None:
+        if not self.monitoring_supported(integration_id):
+            raise HTTPException(status_code=409, detail={
+                "code": "monitoring_not_supported",
+                "message": "Connector does not advertise monitoring support. Configure a monitoring-capable connector before enabling it.",
+                "integration_id": integration_id,
+            })
+
     def create_scope(self, payload: ProtectedScopeCreate) -> ProtectedScopeRecord:
         self.get_integration_or_404(payload.integration_id)
+        if payload.mode == "monitor" and payload.enabled:
+            self._validate_monitoring_support(payload.integration_id)
         self._validate_scope_policy(payload.post_scan_policy)
         normalized_selector = normalize_selector(payload.scope_type, payload.resource_selector)
         self._validate_overlap(
@@ -501,6 +520,9 @@ class ControlPlaneService:
 
     def update_scope(self, scope_id: str, payload: ProtectedScopeUpdate, *, expected_updated_at: str | None = None) -> ProtectedScopeRecord:
         current = self.get_scope_or_404(scope_id)
+        enabling_monitor = (payload.mode or current.mode) == "monitor" and (payload.mode == "monitor" or payload.enabled is True)
+        if enabling_monitor and payload.enabled is not False:
+            self._validate_monitoring_support(current.integration_id)
         if payload.post_scan_policy is not None:
             self._validate_scope_policy(payload.post_scan_policy)
         self._validate_overlap(

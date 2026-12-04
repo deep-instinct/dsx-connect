@@ -71,3 +71,9 @@ Existing size-hint and acquired-length rejection is retained. Source adds a loca
 ## Conservative scan resume
 
 Resumed one lab scan replica on the existing 2.0.44 image with the applied CPU/memory limits. Set both prefetch and batch concurrency to one: batch concurrency alone did not prevent overlapping requests in the live worker. SharePoint work completed and DSXA health remained responsive during the initial check. Core 2.0.45 is published, but its lab rollout remains separate.
+
+## Monitoring capability enforcement
+
+The control-plane service now rejects unsupported monitoring enablement on scope creation, mode changes, and re-enabling. The integration capability is required; registered instances must advertise monitor/events support. Disabling monitoring and unrelated scope edits remain possible. The console receives `monitoring_supported`, disables unsupported Off switches with an explanation, and skips unsupported bulk enable targets. Capability does not establish provider notification/subscription readiness.
+
+The targeted lab overlay adds `control_plane_service.py` to ConfigMap `dsx-connect-discovery-cadence-20261130`, mounted read-only at `/app/dsx_connect_v2/dsx_connect_v2/control_plane/service.py`. Reconcile/remove this additional override along with the route/preparation/HTML overrides when upgrading to a complete image. No monitoring assignments were changed during deployment. Focused service, route, and console checks: 94 passed.

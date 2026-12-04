@@ -648,6 +648,7 @@ class UIProtectedAssetSummary(BaseModel):
     matching_scope_id: str | None = None
     scan_schedule: ScanSchedule | None = None
     monitoring_configured: bool = False
+    monitoring_supported: bool = False
     policy: dict[str, Any] = Field(default_factory=dict)
     protected_entity: int | None = None
     inherited_protected_entity: int | None = None
@@ -2562,6 +2563,9 @@ def list_protected_assets(
             limit=limit, job_service=job_service,
         )
         counts = _protected_asset_counts(control_plane, integrations, scopes)
+        support = {row.integration_id: control_plane.monitoring_supported(row.integration_id) for row in integrations}
+        for asset in result.assets:
+            asset.monitoring_supported = support[asset.integration_id]
         result.protected_asset_count = counts["protected"]
         result.discovered_asset_count = counts["discovered"]
         return result
@@ -2653,6 +2657,9 @@ def list_protected_assets(
             integration_assets = integration_assets[scope_offset:scope_offset + remaining]
             following = scope_offset + len(integration_assets)
             next_cursors[integration.integration_id] = f"scopes:{following}" if following < total_scopes else None
+        support = control_plane.monitoring_supported(integration.integration_id)
+        for asset in integration_assets:
+            asset.monitoring_supported = support
         assets.extend(integration_assets)
 
     counts = _protected_asset_counts(control_plane, integrations, scopes)

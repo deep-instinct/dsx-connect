@@ -212,3 +212,24 @@ def test_configured_protection_filter_works_when_discovery_is_unavailable(env, m
     mixed = client.get(url, params=[('coverage_states','protected'),('coverage_states','disabled'),('cursors','{}')])
     assert mixed.status_code == 200
     assert {a['coverage_state'] for a in mixed.json()['assets']} == {'protected','disabled'}
+
+
+def test_monitoring_capability_is_enforced_on_both_scope_apis(env):
+    from dsx_connect_v2.control_plane.models import IntegrationUpdate
+    _, cp, client = env
+    scope = cp.create_scope(ProtectedScopeCreate(integration_id='a',scope_type='path',resource_selector='bucket',display_name='bucket',mode='full_scan'))
+    cp.update_integration('a', IntegrationUpdate(capability_monitor=False))
+    for prefix in ['/api/v1/ui', '/api/v1/control-plane']:
+        r = client.patch(f'{prefix}/scopes/{scope.scope_id}',json={'mode':'monitor'})
+        assert r.status_code == 409
+        assert r.json()['detail']['code'] == 'monitoring_not_supported'
+        assert cp.get_scope_or_404(scope.scope_id).mode == 'full_scan'
+    r = client.post('/api/v1/control-plane/scopes', json={
+        'integration_id':'a','scope_type':'path','resource_selector':'other','display_name':'other','mode':'monitor'})
+    assert r.status_code == 409
+    listing = client.get('/api/v1/ui/assets/protected',params={'coverage_states':'protected'}).json()
+    assert listing['assets'][0]['monitoring_supported'] is False
+    cp.update_integration('a', IntegrationUpdate(capability_monitor=True))
+    assert client.patch(f'/api/v1/ui/scopes/{scope.scope_id}',json={'mode':'monitor'}).status_code == 200
+    cp.update_integration('a', IntegrationUpdate(capability_monitor=False))
+    assert client.patch(f'/api/v1/ui/scopes/{scope.scope_id}',json={'mode':'full_scan'}).status_code == 200

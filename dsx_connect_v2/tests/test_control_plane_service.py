@@ -740,3 +740,25 @@ def test_match_scope_matches_identity_exactly() -> None:
     )
     assert matched is not None
     assert matched.scope_id == scope.scope_id
+
+
+def test_scope_monitoring_rejects_unsupported_creation_and_reenable():
+    import pytest
+    service = build_service()
+    integration = service.create_integration(IntegrationCreate(platform='gcs',platform_key='monitor-test',display_name='GCS',capability_monitor=False))
+    payload = ProtectedScopeCreate(integration_id=integration.integration_id,scope_type='path',resource_selector='bucket',display_name='bucket',mode='monitor')
+    with pytest.raises(HTTPException, match='monitoring_not_supported'):
+        service.create_scope(payload)
+    disabled = service.create_scope(payload.model_copy(update={'enabled':False}))
+    with pytest.raises(HTTPException, match='monitoring_not_supported'):
+        service.update_scope(disabled.scope_id, ProtectedScopeUpdate(enabled=True))
+    service.update_scope(disabled.scope_id, ProtectedScopeUpdate(mode='full_scan',enabled=True))
+
+
+def test_registered_connector_monitoring_advertisement_is_required():
+    service = build_service()
+    integration = service.create_integration(IntegrationCreate(platform='gcs',platform_key='monitor-test',display_name='GCS'))
+    instance = service.register_connector_instance(ConnectorInstanceRegister(integration_id=integration.integration_id,platform='gcs',platform_key='monitor-test',connector_name='gcs',base_url='http://connector',capabilities={'monitor':False,'events':False}))
+    assert service.monitoring_supported(integration.integration_id) is False
+    service.heartbeat_connector_instance(instance.connector_instance_id,ConnectorInstanceHeartbeat(capabilities={'monitor':True,'events':False}))
+    assert service.monitoring_supported(integration.integration_id) is True

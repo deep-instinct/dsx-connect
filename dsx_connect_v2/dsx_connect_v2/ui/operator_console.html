@@ -4339,6 +4339,8 @@
         const name = asset.display_name || asset.selector;
         if (!asset.matching_scope_id || asset.coverage_state !== "protected") {
           skipped.push(`${name}: protection is not enabled`);
+        } else if (enabled && !asset.monitoring_supported) {
+          skipped.push(`${name}: connector does not advertise monitoring support`);
         } else if (Boolean(asset.monitoring_configured) === enabled) {
           skipped.push(`${name}: monitoring already ${enabled ? "enabled" : "disabled"}`);
         } else {
@@ -4599,13 +4601,13 @@
             <button type="button" id="protected-filter-monitoring" aria-label="Monitoring configuration filter" aria-controls="protected-options-panel" aria-haspopup="dialog" aria-expanded="false">All ▾</button>
           </div>`,
           render: (asset) => asset.matching_scope_id
-            ? `<label class="monitor-switch" title="Monitor future changes. Connector monitoring must also be enabled; existing files require a full scan.">
+            ? `<label class="monitor-switch" title="${!asset.monitoring_supported ? "Connector does not advertise monitoring support. Existing monitoring can be turned off." : "Monitor future changes. Connector monitoring must also be enabled; existing files require a full scan."}">
                 <input type="checkbox" role="switch" data-action="toggle-scope-monitoring"
                   data-scope="${escapeHtml(asset.matching_scope_id)}"
                   aria-label="Monitoring for ${escapeHtml(asset.display_name || asset.selector)}"
                   ${asset.monitoring_configured ? "checked" : ""}
-                  ${asset.coverage_state !== "protected" ? "disabled" : ""}>
-                <span>${asset.monitoring_configured ? "On" : "Off"}</span></label>`
+                  ${asset.coverage_state !== "protected" || (!asset.monitoring_supported && !asset.monitoring_configured) ? "disabled" : ""}>
+                <span>${asset.monitoring_configured ? "On" : asset.monitoring_supported ? "Off" : "Unavailable"}</span></label>`
             : '<span class="muted">protect first</span>',
         },
         { key: "type", label: "Type", render: (asset) => escapeHtml(asset.asset_type) },

@@ -67,3 +67,7 @@ Focused JavaScript tests cover enabling/disabling, all displayed rows sharing a 
 Applied lab requests/limits: DSXA 1 CPU/2Gi requested, 4 CPU/8Gi limited; scan worker 250m/256Mi requested, 1 CPU/1Gi limited. DSXA rolled out healthy; scan replicas remain zero. The lab values retain one upload per scan pod. Worker Helm templates now render per-role resources, with scan defaults in the chart. A repeatable strategic merge patch records the separate DSXA limits. The Deployment guide covers resource budgeting, concurrency, size policy, and disk capacity before enabling scans.
 
 Existing size-hint and acquired-length rejection is retained. Source adds a local-file stat check so absent/understated reader lengths do not bypass the size guard. This code improvement is not in the running image yet and needs a rebuilt worker deployment. Unknown-length remote streams still need a bounded-stream safeguard. Validation: 68 worker tests passed; Helm lint/render and MkDocs build passed (existing docs warnings).
+
+## Conservative scan resume
+
+Resumed one lab scan replica on the existing 2.0.44 image with the applied CPU/memory limits. Set both prefetch and batch concurrency to one: batch concurrency alone did not prevent overlapping requests in the live worker. SharePoint work completed and DSXA health remained responsive during the initial check. Core 2.0.45 is published, but its lab rollout remains separate.

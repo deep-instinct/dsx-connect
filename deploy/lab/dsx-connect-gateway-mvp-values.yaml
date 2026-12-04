@@ -67,7 +67,7 @@ workers:
     replicaCount: 1
     args:
       - "--prefetch-count"
-      - "10"
+      - "1"
       - "--scan-only-completion-batch-size"
       - "10"
       - "--scan-only-completion-flush-interval-seconds"

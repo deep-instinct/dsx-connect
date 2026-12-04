@@ -1632,6 +1632,12 @@ def test_scan_results_resolve_human_readable_target_names():
         target = row['target']
         assert target['connector_name'] == integrations.get(row['job']['integration_id'])
         assert target['scope_name'] == scopes.get(row['job']['scope_id'])
+        scope = app.state.control_plane_service.repo.get_scope(row['job']['scope_id']) if row['job']['scope_id'] else None
+        if scope:
+            integration = app.state.control_plane_service.get_integration_or_404(scope.integration_id)
+            expected = scope.resource_selector if integration.platform in {'gcs','s3','aws_s3','azure','azure_blob','azure_blob_storage'} else scope.display_name
+            assert target['asset_name'] == expected
+
 
 
 def test_dashboard_scan_drilldown_returns_bucket_scans_and_validates_interval() -> None:

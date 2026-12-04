@@ -5171,7 +5171,7 @@
     function renderScanTarget(result) {
       const target = result.target || {};
       const name = target.connector_name || target.label || "unknown";
-      const detail = target.scope_name || (target.label !== name && !String(target.label || "").match(/^(scope_|int_)/) ? target.label : "");
+      const detail = target.asset_name || target.scope_name || (target.label !== name && !String(target.label || "").match(/^(scope_|int_)/) ? target.label : "");
       const ids = [target.integration_id, target.scope_id].filter(Boolean).join(" / ");
       return `<span title="${escapeHtml(ids)}"><strong>${escapeHtml(name)}</strong>${detail ? `<br><span class="muted">${escapeHtml(detail)}</span>` : ""}</span>`;
     }
@@ -5181,6 +5181,7 @@
       return [
         target.connector_name,
         target.scope_name,
+        target.asset_name,
         target.label,
         target.integration_id,
         target.scope_id,

@@ -491,6 +491,7 @@ class UIScanResultsStatsSummary(BaseModel):
 class UIScanResultTargetSummary(BaseModel):
     connector_name: str | None = None
     scope_name: str | None = None
+    asset_name: str | None = None
     integration_id: str | None = None
     scope_id: str | None = None
     object_identity: str | None = None
@@ -2314,12 +2315,21 @@ def list_scan_results(
         jobs = job_service.list_jobs(integration_id=integration_id, state=state, limit=limit)
     jobs = [job for job in jobs if job.job_type != bulk_protection.JOB_TYPE]
     integration_names = {i.integration_id: i.display_name for i in control_plane.list_integrations()}
-    scope_names = {s.scope_id: s.display_name for s in control_plane.list_scopes()}
+    target_integrations = {i.integration_id: i for i in control_plane.list_integrations()}
+    target_scopes = control_plane.list_scopes()
+    scope_names = {s.scope_id: s.display_name for s in target_scopes}
+    storage_platforms = {"gcs", "s3", "aws_s3", "azure", "azure_blob", "azure_blob_storage"}
+    asset_names = {
+        scope.scope_id: scope.resource_selector
+        if target_integrations.get(scope.integration_id) and target_integrations[scope.integration_id].platform in storage_platforms
+        else scope.display_name
+        for scope in target_scopes
+    }
     revisions = job_service.repo.scan_result_revisions([job.job_id for job in jobs])
     job_keys = [(job.job_id, job.model_dump_json(), revisions[job.job_id], item_limit, stats_item_limit)
                 for job in jobs]
     revision_data = ("scan-results-v1", sorted(request.query_params.multi_items()), matching_jobs,
-                     job_keys, sorted(integration_names.items()), sorted(scope_names.items()))
+                     job_keys, sorted(integration_names.items()), sorted(scope_names.items()), sorted(asset_names.items()))
     digest = hashlib.sha256(json.dumps(revision_data).encode()).hexdigest()
     etag = 'W/"' + digest + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
@@ -2335,6 +2345,7 @@ def list_scan_results(
     for result in results:
         result.target.connector_name = integration_names.get(result.job.integration_id) or result.job.payload.get("connectorName")
         result.target.scope_name = scope_names.get(result.job.scope_id)
+        result.target.asset_name = asset_names.get(result.job.scope_id)
     return UIScanResultsResponse(
         matching_jobs=matching_jobs,
         results=results,

@@ -17,7 +17,7 @@ let state={bulkBusy:false,protectedAssets:rows,bulkSelected:Object.fromEntries(r
 let calls=[],alerts=[],renders=0;
 function updateScanSelection(){}
 function renderProtectedAssets(){renders++}
-function alert(s){alerts.push(s)}
+function showOperationResult(s){alerts.push(s)}
 async function loadProtectedAssets(){}
 function showProtectedAssetsError(){throw Error('unexpected refresh failure')}
 async function fetchJson(url,options){
@@ -32,8 +32,8 @@ async function fetchJson(url,options){
  assert.equal(state.bulkSelected.a.monitoring_configured,true);
  assert.equal(state.bulkSelected['same-scope'].monitoring_configured,true);
  assert.equal(state.bulkSelected.failure.monitoring_configured,false);
- assert.match(alerts[0],/1 scopes. 3 assets skipped; 1 failed/);
- assert.match(alerts[0],/failure: offline/);
+ assert.equal(alerts[0].summary,'1 scopes updated · 3 assets skipped · 1 failed');
+ assert.match(alerts[0].failures[0],/failure: offline/);
  assert.equal(state.bulkBusy,false);
  calls=[];
  state.bulkSelected={a:state.bulkSelected.a};

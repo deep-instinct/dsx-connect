@@ -2565,6 +2565,16 @@
     <p id="coverage-snapshot-context" class="dashboard-muted"></p><div id="coverage-snapshot-content" aria-live="polite"></div>
   </dialog>
 
+  <dialog class="scan-confirm-dialog" id="operation-result-dialog" aria-labelledby="operation-result-title" aria-describedby="operation-result-summary">
+    <form method="dialog">
+      <h2 id="operation-result-title">Operation results</h2>
+      <p id="operation-result-summary" role="status"></p>
+      <div id="operation-result-details" style="max-height:40vh;overflow:auto;overflow-wrap:anywhere"></div>
+      <p id="operation-result-note" class="muted"></p>
+      <div class="modal-actions"><button type="submit" class="primary" autofocus>Close</button></div>
+    </form>
+  </dialog>
+
   <dialog class="scan-confirm-dialog" id="bulk-protection-confirm" aria-labelledby="bulk-protection-title">
     <form method="dialog">
       <h2 id="bulk-protection-title">Start scans for selected assets?</h2>
@@ -4295,6 +4305,31 @@
       } finally { state.bulkPolling = false; }
     }
 
+    function showOperationResult({title, summary, skipped = [], failures = [], note = ""}) {
+      const dialog = document.getElementById("operation-result-dialog");
+      document.getElementById("operation-result-title").textContent = title;
+      document.getElementById("operation-result-summary").textContent = summary;
+      document.getElementById("operation-result-note").textContent = note;
+      const details = document.getElementById("operation-result-details");
+      details.replaceChildren();
+      for (const [heading, messages] of [["Skipped", skipped], ["Failed", failures]]) {
+        if (!messages.length) continue;
+        const section = document.createElement("section");
+        const label = document.createElement("h3");
+        label.textContent = `${heading} (${messages.length})`;
+        section.append(label);
+        const list = document.createElement("ul");
+        for (const message of messages) {
+          const item = document.createElement("li");
+          item.textContent = message;
+          list.append(item);
+        }
+        section.append(list);
+        details.append(section);
+      }
+      if (!dialog.open) dialog.showModal();
+    }
+
     async function setSelectedMonitoring(enabled) {
       if (state.bulkBusy || !Object.keys(state.bulkSelected).length) return;
       const scopes = new Map();
@@ -4330,10 +4365,12 @@
             failures.push(`${name}: ${error.message}. Refresh to verify the saved setting.`);
           }
         }
-        alert([`Monitoring ${enabled ? "enabled" : "disabled"} for ${saved} scopes. ${skipped.length} assets skipped; ${failures.length} failed.`,
-          ...skipped, ...failures,
-          enabled ? "Connector monitoring must also be enabled. Existing files require a full scan." : "Already queued scans are not cancelled."
-        ].join("\n"));
+        showOperationResult({
+          title: enabled ? "Enable monitoring — results" : "Disable monitoring — results",
+          summary: `${saved} scopes updated · ${skipped.length} assets skipped · ${failures.length} failed`,
+          skipped, failures,
+          note: enabled ? "Connector monitoring must also be enabled. Existing files require a full scan." : "Already queued scans are not cancelled.",
+        });
       } finally {
         state.bulkBusy = false;
         renderProtectedAssets();

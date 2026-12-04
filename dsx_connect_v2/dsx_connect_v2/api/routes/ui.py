@@ -16,6 +16,7 @@ from urllib import parse as urllib_parse
 from urllib import request as urllib_request
 
 from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
@@ -2375,7 +2376,7 @@ async def discover_integration_assets(
         integration,
         control_plane.list_connector_instances(integration_id=integration_id),
     )
-    asset_payload = _fetch_connector_assets(
+    asset_payload = await run_in_threadpool(_fetch_connector_assets,
         base_url,
         connector_name,
         asset_type=effective_asset_type,
@@ -2885,7 +2886,7 @@ async def submit_scope_scan(
                 raise HTTPException(status_code=400, detail="Issue selection is only supported for Jira")
             listing_scope = f"({listing_scope}) AND (key in ({','.join(request.issue_keys)}))"
         accept, selection = _protection_listing_predicate(scope, integration)
-        listed_objects, listing_supported, listing_pages = _fetch_connector_object_listing(
+        listed_objects, listing_supported, listing_pages = await run_in_threadpool(_fetch_connector_object_listing,
             base_url,
             connector_name,
             scope=listing_scope,
@@ -2898,7 +2899,7 @@ async def submit_scope_scan(
             raise HTTPException(status_code=400, detail="No eligible attachments on those issues within this protected scope and demo allowlist")
         preview_items: list[str] = []
         if not listed_objects and not listing_supported:
-            preview_items = _fetch_connector_preview(base_url, connector_name, limit=request.limit)
+            preview_items = await run_in_threadpool(_fetch_connector_preview, base_url, connector_name, limit=request.limit)
         if listed_objects:
             object_identities = [str(item.get("identity") or "").strip() for item in listed_objects]
             object_identities = [item for item in object_identities if item]

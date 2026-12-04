@@ -27,3 +27,13 @@ Local Docker development workloads are stopped. No credential values are include
 - GCS connector suite, in its own process: 41 passed. Connector HTTP tests use a module-global app, so mixing multiple connector applications in one test process can produce route-isolation failures; the GCS endpoint check passes when run with its own service suite.
 - SharePoint, OneDrive, and Salesforce Helm charts pass lint. MkDocs builds successfully with existing documentation warnings. JavaScript syntax and the focused timeout/cancellation tests pass.
 - Changed-file credential/private-key checks reported no matches. Local credential files remain outside the repository.
+
+## API availability follow-up
+
+The API pod later became unready after health-probe timeouts, leaving the service with no ready endpoint and causing ingress 503 responses. Kubernetes restarted the process and restored availability. Inspection identified blocking connector HTTP calls inside async discovery/full-scan routes. Those calls now run in the FastAPI worker thread pool, including connector preview fallback; async job submission remains on its normal event loop.
+
+Regression tests hold each of the three connector operations open while verifying that the health endpoint responds before the operation completes. UI and scheduling checks pass with the change (55 passed, 1 optional integration test skipped).
+
+The lab fix uses the exact running `ui.py` route module with only these I/O changes, stored as the `ui.py` key in ConfigMap `dsx-connect-discovery-cadence-20261130`. The API deployment mounts it at `/app/dsx_connect_v2/dsx_connect_v2/api/routes/ui.py` through its existing `discovery-cadence-source` volume. This intentionally does not deploy the newer profile-filter backend. Remove/reconcile that route-module hotfix mount when moving to a complete rebuilt image containing the source changes, so it does not override newer routes.
+
+No real full scan was launched to validate the fix. The API/service rollout and read-only health/discovery requests verify availability; the stalled-I/O behavior is covered by isolated tests.

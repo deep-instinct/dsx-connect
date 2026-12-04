@@ -192,3 +192,23 @@ def test_mixed_schedule_choices_keep_known_scopes_when_discovery_fails(env,monke
     assert r.status_code==200
     assert [row['selector'] for row in r.json()['assets']]==['known']
     assert r.json()['failed_integrations'][0]['integration_id']=='a'
+
+
+def test_configured_protection_filter_works_when_discovery_is_unavailable(env, monkeypatch):
+    from dsx_connect_v2.api.routes import ui
+    from dsx_connect_v2.control_plane.models import ProtectedScopeUpdate
+    _, cp, client = env
+    active, disabled = [cp.create_scope(ProtectedScopeCreate(
+        integration_id='a', scope_type='path', resource_selector=name,
+        display_name=name, mode='full_scan')) for name in ['active', 'disabled']]
+    cp.update_scope(disabled.scope_id, ProtectedScopeUpdate(enabled=False))
+    def unavailable(*args, **kwargs):
+        raise AssertionError('Configured protection filters must not call discovery')
+    monkeypatch.setattr(ui, '_fetch_connector_assets', unavailable)
+    url = '/api/v1/ui/assets/protected'
+    first = client.get(url, params={'coverage_states':'protected','cursors':'{}','limit':1})
+    assert first.status_code == 200
+    assert [a['matching_scope_id'] for a in first.json()['assets']] == [active.scope_id]
+    mixed = client.get(url, params=[('coverage_states','protected'),('coverage_states','disabled'),('cursors','{}')])
+    assert mixed.status_code == 200
+    assert {a['coverage_state'] for a in mixed.json()['assets']} == {'protected','disabled'}

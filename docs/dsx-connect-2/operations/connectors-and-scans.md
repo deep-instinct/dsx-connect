@@ -64,3 +64,7 @@ The scheduler submits the same full scan as the asset's play button, using the p
 Enable the scheduler in Helm with `workers.scheduler.enabled=true` on a deployment that uses PostgreSQL, RabbitMQ, and the existing relay and scan workers. It runs independently of the console. Outside Helm, start `python -m dsx_connect_v2.workers.scheduler` and set `DSX_CONNECT_V2__SCAN_SCHEDULER_ENABLED=true` on the API to expose the schedule controls.
 
 Existing job/item stages may retry according to the execution pipeline. This is separate from automatically restarting a whole full scan. Review failures and existing jobs before choosing a manual rerun. See [Failed Scans and Dead Letter Queues](../../operations/dead-letter-queues.md).
+
+### Protection-state filters during discovery failures
+
+The Protected/Disabled table filters list saved protection scopes without requiring live connector discovery. Views including unprotected or unknown assets still require discovery. Changing table filters clears rows from the previous query immediately; if loading fails, the console reports that no results have loaded for the selected filters. A refresh failure for an unchanged query may retain its previously loaded rows. The table state filter selects assets; it does not change protection-profile file rules.

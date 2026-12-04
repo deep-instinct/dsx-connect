@@ -2553,7 +2553,8 @@ def list_protected_assets(
 
     # Scheduled and monitoring scopes come from the control plane. Filtering
     # and ordering them here includes scopes whose connector discovery is down.
-    if (selected_schedule_statuses and "none" not in selected_schedule_statuses) or monitoring == "on":
+    configured_coverage_only = bool(normalized_coverage_state) and normalized_coverage_state <= {"protected", "disabled"}
+    if configured_coverage_only or (selected_schedule_statuses and "none" not in selected_schedule_statuses) or monitoring == "on":
         result = _list_configured_scope_assets(
             scopes=scopes, integrations=integrations, schedules=schedules, schedule_status=selected_schedule_statuses,
             monitoring=monitoring, coverage_state=normalized_coverage_state, filter_mode=normalized_filter_mode,

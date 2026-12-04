@@ -14,6 +14,9 @@ def test_console_timeout_and_filter_cancellation(tmp_path):
     reload = html[html.index('    function reloadProtectedAssetsFromFilters('):html.index('    async function loadNextProtectedAssetsPage(')]
     script = tmp_path/'network-check.cjs'
     script.write_text('const assert = require("node:assert/strict");\n'+fetch+'\n'+cancel+'\n'+reload+'''
+let state = {protectedAssets:[{coverage_state:'unprotected'}],protectedAssetsLoaded:true};
+let document = {getElementById(){return {textContent:''}}};
+function renderProtectedAssets(){}
 let protectedAssetsRequest = 4;
 let aborted = false;
 let protectedAssetsAbortController = {abort(){aborted=true}};
@@ -47,6 +50,8 @@ function showProtectedAssetsError(){}
   assert.deepEqual(await fetchJson('/assets',{timeoutMs:20}),{assets:[]});
   // Typing cancels old work immediately, before the debounce fires.
   reloadProtectedAssetsFromFilters({debounce:true});
+  assert.equal(state.protectedAssets.length,0);
+  assert.equal(state.protectedAssetsLoaded,false);
   assert.equal(aborted,true);
   assert.equal(protectedAssetsRequest,5);
   assert.equal(protectedAssetsAbortController,null);

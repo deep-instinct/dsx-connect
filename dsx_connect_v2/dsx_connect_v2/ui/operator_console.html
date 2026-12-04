@@ -5918,6 +5918,11 @@
       updateProtectedFilterIndicators();
       clearBulkSelection();
       resetProtectedPagination();
+      // Rows from an earlier query must not appear to satisfy the new filters.
+      state.protectedAssets = [];
+      state.protectedAssetsLoaded = false;
+      renderProtectedAssets();
+      document.getElementById("protected-assets-error").textContent = "Loading assets for the selected filters…";
       if (protectedFilterReloadTimer) {
         clearTimeout(protectedFilterReloadTimer);
         protectedFilterReloadTimer = null;
@@ -6048,9 +6053,12 @@
     function showProtectedAssetsError(error) {
       state.protectedAssetsLoaded = false;
       const connectionError = error.name === "TimeoutError" || error instanceof TypeError;
+      const resultsNote = state.protectedAssets.length
+        ? "Showing previously loaded results for these filters; retrying automatically."
+        : "No results loaded for the selected filters; retrying automatically.";
       document.getElementById("protected-assets-error").textContent = connectionError
-        ? "Cannot reach DSX-Connect. Check your network or VPN connection. Showing previously loaded results; retrying automatically."
-        : "Assets could not be refreshed. Showing previously loaded results; retrying automatically. " + error.message;
+        ? `Asset request timed out or could not connect. DSX-Connect or a connector may be unavailable. ${resultsNote}`
+        : `Assets could not be refreshed. ${resultsNote} ${error.message}`;
       if (!document.querySelector("#protected-assets-table .header-label-row")) renderProtectedAssets();
       updateProtectedAssetsPolling();
     }

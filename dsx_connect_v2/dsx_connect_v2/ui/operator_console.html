@@ -376,6 +376,23 @@
     #connector-filter-options { min-height: 0; overflow: auto; }
     .connector-filter-option { display: flex; align-items: center; gap: 8px; padding: 6px 0; margin: 0; text-align: left; }
     .connector-filter-option[hidden] { display: none; }
+    .monitor-switch { display:inline-flex; align-items:center; gap:7px; white-space:nowrap; cursor:pointer; }
+    .monitor-switch input[type="checkbox"] {
+      appearance:none; -webkit-appearance:none; position:relative; flex:0 0 32px;
+      width:32px; height:18px; min-height:18px; padding:0; margin:0;
+      border:1px solid #607086; border-radius:999px; background:#263447;
+      cursor:pointer; transition:background .15s, border-color .15s;
+    }
+    .monitor-switch input::before {
+      content:""; position:absolute; width:12px; height:12px; left:2px; top:2px;
+      border-radius:50%; background:#dce6f2; transition:transform .15s;
+    }
+    .monitor-switch input:checked { background:#21b8e8; border-color:#21b8e8; }
+    .monitor-switch input:checked::before { transform:translateX(14px); background:#07121d; }
+    .monitor-switch input:focus-visible { outline:2px solid #65d5ff; outline-offset:3px; }
+    .monitor-switch input:disabled { opacity:.45; cursor:not-allowed; }
+    .monitor-switch:has(input:disabled) { cursor:not-allowed; }
+    @media (prefers-reduced-motion:reduce) { .monitor-switch input, .monitor-switch input::before { transition:none; } }
     .connector-filter-option input[type="checkbox"] { width: 16px; height: 16px; min-height: 16px; padding: 0; margin: 0; flex: 0 0 16px; }
     .connector-filter-option span { min-width: 0; overflow-wrap: anywhere; }
     .connector-filter-option small { display: block; color: var(--muted); }
@@ -4484,7 +4501,7 @@
             <button type="button" id="protected-filter-monitoring" aria-label="Monitoring configuration filter" aria-controls="protected-options-panel" aria-haspopup="dialog" aria-expanded="false">All ▾</button>
           </div>`,
           render: (asset) => asset.matching_scope_id
-            ? `<label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap" title="Monitor future changes. Connector monitoring must also be enabled; existing files require a full scan.">
+            ? `<label class="monitor-switch" title="Monitor future changes. Connector monitoring must also be enabled; existing files require a full scan.">
                 <input type="checkbox" role="switch" data-action="toggle-scope-monitoring"
                   data-scope="${escapeHtml(asset.matching_scope_id)}"
                   aria-label="Monitoring for ${escapeHtml(asset.display_name || asset.selector)}"

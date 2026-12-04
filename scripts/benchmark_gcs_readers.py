@@ -360,9 +360,9 @@ def _build_read_context(mode: str) -> ReadContext:
 
         return ReadContext(gcs_sdk_client=storage.Client())
     if mode in {"gcs-client-stream", "gcs-client-buffer"}:
-        from connectors.google_cloud_storage.gcs_client import GCSClient
+        from connectors.google_cloud_storage.composition import create_gcs_client
 
-        return ReadContext(gcs_connector_client=GCSClient())
+        return ReadContext(gcs_connector_client=create_gcs_client())
     return ReadContext()
 
 

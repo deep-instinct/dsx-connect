@@ -1,5 +1,7 @@
 # Filesystem Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 The Filesystem connector scans files from a mounted filesystem.
 
 In Kubernetes, the behavior of this connector is determined by the storage backend used for the mounted volume.
@@ -584,3 +586,7 @@ helm uninstall filesystem -n dsx-connect
 ## Operate protected assets
 
 After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
+
+## Deployment discovery filters
+
+Rules match directory paths relative to the mounted root. The root has an empty path; `/private/***` hides the immediate `private` directory. This does not change file walking or monitoring. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

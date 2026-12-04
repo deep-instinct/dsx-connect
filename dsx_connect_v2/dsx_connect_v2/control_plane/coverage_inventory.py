@@ -60,7 +60,7 @@ def _refresh_one(store, integration, discover, config=None, should_stop=None):
                     consecutive_failures = EXCLUDED.consecutive_failures, active_request_id = EXCLUDED.active_request_id''',
                 (integration.integration_id, state, started, next_cursor, detail, complete,
                  0 if complete else failures + 1 if state == 'error' else failures, request_id))
-            if request_id and state in {'complete', 'unsupported', 'disabled'}:
+            if request_id and state in {'complete', 'unsupported', 'disabled', 'error'}:
                 conn.execute('UPDATE cp_discovery_refresh_queue SET completed_at = clock_timestamp(), outcome = %s WHERE integration_id = %s AND request_id = %s', (state, integration.integration_id, request_id))
                 conn.execute('UPDATE cp_discovery_refresh_audit SET completed_at = clock_timestamp(), outcome = %s WHERE request_id = %s AND completed_at IS NULL', (state, request_id))
             conn.commit()
@@ -104,5 +104,5 @@ def _refresh_one(store, integration, discover, config=None, should_stop=None):
             except Exception as exc:
                 log.warning("Discovery attempt failed for %s (%s)", integration.integration_id, type(exc).__name__)
                 conn.rollback()
-                save('error', cursor, 'Discovery failed; retaining the last known inventory. Retrying automatically.')
+                save('error', cursor, 'Discovery failed; retaining the last known inventory. Waiting for the next periodic or explicit refresh.')
                 return

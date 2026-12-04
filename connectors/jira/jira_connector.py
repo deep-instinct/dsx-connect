@@ -128,7 +128,7 @@ async def preview(limit: int):
     return output
 
 
-@connector.asset_discovery
+@connector.asset_discovery(path=lambda asset: asset.metadata.get("space_key") or "configured-jql")
 async def asset_discovery(
     asset_type: str = "jira_jql", source: str = "configured_asset",
     limit: int = 100, cursor: str | None = None,

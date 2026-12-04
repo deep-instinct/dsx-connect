@@ -39,11 +39,12 @@ def test_reload_config_resolves_relative_credentials_against_env_file(monkeypatc
     env_file.write_text("GOOGLE_APPLICATION_CREDENTIALS=gcp-sa.json\n", encoding="utf-8")
 
     monkeypatch.setenv("DSXCONNECTOR_ENV_FILE", str(env_file))
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
 
     config = ConfigManager.reload_config()
 
     assert config.google_application_credentials == str((tmp_path / "gcp-sa.json").resolve())
-    assert os.environ["GOOGLE_APPLICATION_CREDENTIALS"] == str((tmp_path / "gcp-sa.json").resolve())
+    assert "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ
 
 
 def test_reload_config_reads_cloud_asset_inventory_scope(monkeypatch, tmp_path: Path) -> None:

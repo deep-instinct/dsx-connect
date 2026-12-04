@@ -166,8 +166,8 @@ replica with `workers.management.enabled=true`. The old discovery command and
 Management Worker deployment, rather than a second discovery deployment.
 
 Operator Console **Settings** persists the periodic interval, per-worker connector
-concurrency, retry backoff, page budget, and HTTP timeout. Defaults are five minutes,
-two concurrent connectors, 60–900 seconds retry backoff, ten pages per pass, and
+concurrency, page budget, and HTTP timeout. Defaults are five minutes,
+two concurrent connectors, ten pages per pass, and
 ten seconds per request. The coordinator checks for work every five seconds. Each
 page requests at most 1,000 assets. Additional pages resume in a later pass.
 
@@ -180,7 +180,9 @@ page shows worker heartbeats, attempts, completions, failures, and request state
 Its polling refresh reads status only and pauses while the page is hidden.
 
 Database locks prevent overlapping walks for the same connector across workers.
-Failures retry with capped exponential backoff and preserve inventory. Partial walks
+Failures preserve inventory and wait for the next configured periodic refresh.
+Manual and first-online requests finish with an error on failure; with periodic
+discovery paused, another explicit request is required. Partial walks
 persist their cursor; only a completed enumeration may remove missing assets.
 Discovery records when changes were *observed*, not when the source changed.
 A new manual request restarts enumeration; completion of older work cannot consume

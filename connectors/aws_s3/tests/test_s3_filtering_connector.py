@@ -197,6 +197,8 @@ async def test_object_listing_handler_uses_requested_bucket(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_read_file_handler_uses_metainfo_bucket(monkeypatch):
+    from threading import get_ident
+
     import connectors.aws_s3.aws_s3_connector as s3c
 
     class FakeBody:
@@ -217,10 +219,11 @@ async def test_read_file_handler_uses_metainfo_bucket(monkeypatch):
     s3c.config.asset_prefix_root = ""
 
     calls = []
+    event_loop_thread = get_ident()
     body = FakeBody([b"abc"])
 
     def fake_get_object_stream(bucket, key):
-        calls.append((bucket, key))
+        calls.append((bucket, key, get_ident()))
         return body, 3
 
     monkeypatch.setattr(s3c.aws_s3_client, "get_object_stream", fake_get_object_stream)
@@ -232,7 +235,10 @@ async def test_read_file_handler_uses_metainfo_bucket(monkeypatch):
         )
     )
 
-    assert calls == [("bucket-requested", "incoming/one.pdf")]
+    assert len(calls) == 1
+    bucket, key, sdk_thread = calls[0]
+    assert (bucket, key) == ("bucket-requested", "incoming/one.pdf")
+    assert sdk_thread != event_loop_thread
     assert response.headers["content-length"] == "3"
 
 

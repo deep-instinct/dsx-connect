@@ -121,6 +121,58 @@ class JobService:
                 },
             )
 
+    def _selection_scope(self, integration_id, scope_id, identity, item_payload, batch_payload=None, context=None):
+        if self.control_plane is None:
+            return None
+        if scope_id:
+            if context is None:
+                return self.control_plane.get_scope_or_404(scope_id)
+            key = ("scope", scope_id)
+            if key not in context:
+                context[key] = self.control_plane.get_scope_or_404(scope_id)
+            return context[key]
+        if not integration_id:
+            return None
+        candidates = [identity, item_payload.get("path"), item_payload.get("location")]
+        configured = (batch_payload or {}).get("repositoryAsset")
+        if configured and item_payload.get("path"):
+            candidates.append(str(configured).split("/", 1)[0] + "/" + str(item_payload["path"]).lstrip("/"))
+        for candidate in candidates:
+            if not candidate:
+                continue
+            match = self.control_plane.match_scope(integration_id=integration_id, scope_type="path", resource_selector=str(candidate))
+            if match is not None:
+                return match
+        return None
+
+    def _protection_item_allowed(self, integration_id, scope_id, identity, item_payload, batch_payload=None, context=None):
+        from shared.protection.filters import ProtectionFilter, relative_path
+        context = context if context is not None else {}
+        scope = self._selection_scope(integration_id, scope_id, identity, item_payload, batch_payload, context)
+        integration_id = integration_id or (scope.integration_id if scope else None)
+        integration_key = ("integration", integration_id)
+        if integration_key not in context:
+            context[integration_key] = self.control_plane.get_integration_or_404(integration_id) if self.control_plane and integration_id else None
+        integration = context[integration_key]
+        selection_key = ("selection", integration_id, scope.scope_id if scope else None)
+        if selection_key not in context:
+            policy = resolve_policy_runtime_config(integration.config if integration else {}, scope.post_scan_policy if scope else {})
+            context[selection_key] = ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+        selection = context[selection_key]
+        try:
+            path = relative_path(scope.resource_selector if scope else "", identity, item_payload,
+                                 platform=integration.platform if integration else "")
+        except ValueError as exc:
+            if selection.has_rules:
+                raise HTTPException(422, detail={"code": str(exc), "message": "Cannot apply protection rules without a repository-relative file path."}) from exc
+            # Legacy unscoped callers still receive quarantine exclusion when a
+            # filename/path is available; opaque handles are not content paths.
+            candidate = item_payload.get("metainfo") or identity or item_payload.get("path") or ""
+            from urllib.parse import unquote, urlsplit
+            path = unquote(urlsplit(candidate).path) if "://" in candidate else candidate
+            path = path.strip("/")
+        return selection.allows(path, repository_path=identity)
+
     def _infer_batch_scope_id(self, payload: BatchJobSubmitRequest) -> str | None:
         if payload.scope_id or self.control_plane is None or not payload.integration_id:
             return payload.scope_id
@@ -133,11 +185,7 @@ class JobService:
             selector = str(item.object_identity or "").strip()
             if not selector:
                 return None
-            matched = self.control_plane.match_scope(
-                integration_id=payload.integration_id,
-                scope_type="path",
-                resource_selector=selector,
-            )
+            matched = self._selection_scope(payload.integration_id, None, selector, item.payload, payload.payload)
             if matched is None:
                 return None
             matched_scope_ids.add(matched.scope_id)
@@ -1746,6 +1794,10 @@ class JobService:
             scope_id=payload.scope_id,
         )
 
+        eligible = not payload.job_type.startswith("scan.") or self._protection_item_allowed(
+            payload.integration_id, payload.scope_id, payload.object_identity or "", payload.payload)
+        if not eligible:
+            payload = payload.model_copy(update={"payload": {**payload.payload, "filterExcludedCount": 1}})
         created = self.repo.create_job(
             JobCreate(
                 job_id=payload.job_id,
@@ -1761,6 +1813,9 @@ class JobService:
                 },
             )
         )
+        if not eligible:
+            self.repo.update_job_state(created.job_id, state="completed", error=None, completed_at=datetime.now(timezone.utc))
+            return self.get_job_or_404(created.job_id)
         queued_envelope = created.as_envelope(state_override="queued")
         outbox = self.repo.create_outbox_record(
             job=created,
@@ -1774,7 +1829,7 @@ class JobService:
         return job
 
     async def submit_batch_job(self, payload: BatchJobSubmitRequest) -> BatchJobRecord:
-        if not payload.items:
+        if not payload.items and payload.payload.get("source") not in {"ui_scope_scan", "scheduled_scope_scan"}:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="batch_items_required")
         if payload.idempotency_key:
             existing = self.repo.get_job_by_idempotency_key(payload.idempotency_key)
@@ -1785,6 +1840,14 @@ class JobService:
             integration_id=payload.integration_id,
             scope_id=inferred_scope_id,
         )
+        original_count = len(payload.items)
+        if payload.job_type.startswith("scan."):
+            admission_context = {}
+            kept = [item for item in payload.items if self._protection_item_allowed(
+                payload.integration_id, inferred_scope_id, item.object_identity, item.payload, payload.payload, admission_context)]
+            payload = payload.model_copy(update={"items": kept, "payload": {
+                **payload.payload, "filterExcludedCount": original_count - len(kept),
+            }})
         effective_recovery_mode, recovery_policy_snapshot = self._resolve_effective_recovery_mode(payload.recovery_mode)
 
         created = self.repo.create_job(
@@ -1805,6 +1868,9 @@ class JobService:
                 },
             )
         )
+        if not payload.items:
+            self.repo.update_job_state(created.job_id, state="completed", error=None, completed_at=datetime.now(timezone.utc))
+            return self.get_batch_job_or_404(created.job_id)
         batch_had_publish_failure = False
         publish_mode = payload.payload.get("publishMode") or payload.payload.get("publish_mode")
         bulk_create = getattr(self.repo, "create_job_items_and_outbox_records", None)

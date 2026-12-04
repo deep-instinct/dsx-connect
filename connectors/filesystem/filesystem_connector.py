@@ -437,7 +437,7 @@ async def preview_provider(limit: int) -> list[str]:
     return items
 
 
-@connector.asset_discovery
+@connector.asset_discovery(path=lambda asset: "" if asset.metadata.get("relative_path") == "." else asset.metadata["relative_path"])
 async def asset_discovery_handler(
     asset_type: str = "folder",
     source: str = "configured_asset",

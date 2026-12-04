@@ -53,3 +53,6 @@ shared/deploy/certs/*.key
 /site/
 /.tmp-*.yaml
 /connectors/jira/data/
+
+# Private local planning material; excluded from publication
+/internal/

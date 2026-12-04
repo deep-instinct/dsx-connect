@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from dsx_connect_v2.jobs.models import ContentSourceMode, StageResultDeliveryPolicy
 from dsx_connect_v2.readers.contracts import ReaderStrategy
@@ -100,6 +100,15 @@ class MaliciousVerdictPolicyConfig(BaseModel):
 
 
 class PolicyRuntimeConfig(BaseModel):
+    protection_filter: str | None = None
+
+    @field_validator("protection_filter")
+    @classmethod
+    def validate_protection_filter(cls, value):
+        from shared.discovery.filters import DiscoveryFilter
+        DiscoveryFilter(value or "")
+        return value
+
     policy_id: str | None = None
     auto_dianna_on_verdicts: list[PolicyVerdict] | None = None
     wait_for_dianna_on_auto_request: bool | None = None
@@ -160,6 +169,7 @@ def resolve_policy_runtime_config(
         return getattr(integration_policy, field_name)
 
     return PolicyRuntimeConfig(
+        protection_filter=_resolve("protection_filter"),
         policy_id=_resolve("policy_id"),
         auto_dianna_on_verdicts=_resolve("auto_dianna_on_verdicts"),
         wait_for_dianna_on_auto_request=_resolve("wait_for_dianna_on_auto_request"),

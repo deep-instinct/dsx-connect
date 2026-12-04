@@ -22,6 +22,8 @@ spec:
         app.kubernetes.io/name: {{ include "sharepoint-connector.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      securityContext:
+        fsGroup: 1000
       {{- if or .Values.tls.enabled .Values.dataVolume.enabled }}
       volumes:
         {{- if .Values.tls.enabled }}
@@ -31,7 +33,12 @@ spec:
         {{- end }}
         {{- if .Values.dataVolume.enabled }}
         - name: data-dir
+          {{- if .Values.dataVolume.existingClaim }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.dataVolume.existingClaim | quote }}
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- end }}
       {{- end }}
       containers:

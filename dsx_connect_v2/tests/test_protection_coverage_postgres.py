@@ -133,7 +133,7 @@ def test_inventory_partial_and_failed_walks_preserve_assets_and_complete_walk_re
     with psycopg.connect(URL, autocommit=True) as conn:
         status = conn.execute('SELECT state, next_cursor FROM cp_asset_inventory_status WHERE integration_id = %s', (integration,)).fetchone()
         assert status == ('error', 'page2')
-        conn.execute("UPDATE cp_asset_inventory_status SET last_attempt_at = NOW() - INTERVAL '2 minutes' WHERE integration_id = %s", (integration,))
+        conn.execute("UPDATE cp_asset_inventory_status SET last_attempt_at = NOW() - INTERVAL '6 minutes' WHERE integration_id = %s", (integration,))
     def finish(_, cursor):
         assert cursor == 'page2'
         return dict(status='success', source='all', assets=[dict(selector='second')]), 'bucket'

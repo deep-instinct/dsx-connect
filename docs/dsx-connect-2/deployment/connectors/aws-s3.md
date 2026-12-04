@@ -1,5 +1,7 @@
 # AWS S3 Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 The AWS S3 connector gives DSX-Connect 2 access to Amazon S3 buckets and S3-compatible object stores.
 It discovers buckets, enumerates and reads objects for scanning, applies remediation actions, and can receive S3 event notifications for continuous protection.
 
@@ -313,3 +315,7 @@ For failed scan items and dead letter queues, see [Failed Scans and Dead Letter 
 ## Operate protected assets
 
 After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
+
+## Deployment discovery filters
+
+Rules match bucket names and configured `bucket/prefix` assets, without an `s3://` prefix. Listing permissions are still required. Object-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

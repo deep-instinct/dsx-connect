@@ -1,5 +1,7 @@
 # Atlassian Jira Cloud Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 The `jira-connector` discovers Jira spaces, enumerates issue attachments, and streams eligible files to DSX-Connect for scanning. It is a read-only adapter; comments, uploads, attachment deletion, quarantine, and webhook ingestion are not implemented. Protection settings and scan results belong to DSX-Connect.
 
 ## Prerequisites and credentials
@@ -112,3 +114,7 @@ helm uninstall jira -n dsx-connect
 ```
 
 Review checkpoint PVC/data retention before uninstalling or replacing the release. Preserve history and cancel active scans separately when required. Removing the connector does not erase DSX-Connect scan records.
+
+## Deployment discovery filters
+
+Rules match project keys such as `ENG`, or the literal path `configured-jql` for an explicit configured query. They do not filter individual issues or attachments. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

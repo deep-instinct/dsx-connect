@@ -1,7 +1,7 @@
 """Persisted discovery policy, manual work requests, and worker health."""
 from datetime import timedelta
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore
 
@@ -10,16 +10,9 @@ class DiscoverySettings(BaseModel):
     periodic_enabled: bool = True
     interval_seconds: int = Field(default=300, ge=30, le=86400)
     concurrency: int = Field(default=2, ge=1, le=16)
-    retry_initial_seconds: int = Field(default=60, ge=5, le=3600)
-    retry_max_seconds: int = Field(default=900, ge=5, le=86400)
     max_pages_per_pass: int = Field(default=10, ge=1, le=100)
     request_timeout_seconds: int = Field(default=10, ge=1, le=60)
 
-    @model_validator(mode='after')
-    def validate_backoff(self):
-        if self.retry_max_seconds < self.retry_initial_seconds:
-            raise ValueError('Maximum retry delay must be at least the initial retry delay.')
-        return self
 
 
 def discovery_due(status, request, config, now):
@@ -27,15 +20,13 @@ def discovery_due(status, request, config, now):
     new_request = bool(pending and (not status or status.get('active_request_id') != request['request_id']))
     if new_request:
         return True
-    if not config.periodic_enabled and not pending:
-        return False
-    if not status:
-        return True
-    if status['state'] in {'partial', 'refreshing'}:
+    if status and status['state'] in {'partial', 'refreshing'}:
+        # Continue an in-progress listing even if periodic discovery was paused.
         delay = 5
-    elif status['state'] == 'error':
-        failures = max(0, status.get('consecutive_failures', 0) - 1)
-        delay = min(config.retry_max_seconds, config.retry_initial_seconds * 2 ** min(failures, 16))
+    elif not config.periodic_enabled:
+        return False
+    elif not status:
+        return True
     else:
         delay = config.interval_seconds
     return now >= status['last_attempt_at'] + timedelta(seconds=delay)

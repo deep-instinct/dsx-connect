@@ -23,6 +23,11 @@ from shared.models.connector_models import AssetDiscoveryResponse, ObjectListing
 from shared.routes import DSXConnectAPI, ConnectorAPI, service_url, API_PREFIX_V1, ConnectorPath, ScanPath, route_path, \
      format_route
 from shared.models.status_responses import StatusResponse, StatusResponseEnum, ItemActionStatusResponse
+from shared.auth.contracts import RequestAuthenticator
+from shared.auth.config import build_request_authenticator
+from shared.auth.dsx import DSXEnrollmentTokenProvider
+from shared.auth.http import HeaderAuthenticator, authenticated_async_client
+from shared.auth.secrets import SecretSource
 from shared.dsx_logging import dsx_logging
 from connectors.framework.connector_id import get_or_create_connector_uuid
 import httpx
@@ -229,7 +234,7 @@ def apply_requested_action_config_update(
 
 
 class DSXConnector:
-    def __init__(self, connector_config: BaseConnectorConfig):
+    def __init__(self, connector_config: BaseConnectorConfig, *, control_plane_auth: RequestAuthenticator | None = None):
         self.connector_id = connector_config.name
         self.connector_config = connector_config
 
@@ -256,8 +261,6 @@ class DSXConnector:
         self.scan_request_count = 0
         # JWT enrollment + short-lived access token for dsx-connect auth
         self._enrollment_token: str | None = os.getenv("DSXCONNECT_ENROLLMENT_TOKEN") or None
-        self._access_token: str | None = None
-        self._access_expiry_ts: int | None = None
 
         # Refresh connector auth settings now that .env has been loaded
         try:
@@ -333,7 +336,21 @@ class DSXConnector:
         else:
             self._httpx_verify = True
 
-        # Prefer dsx_connect_sdk root client domains for core API calls when available.
+        # Compose one outbound authentication instance per control-plane connection.
+        self._owns_control_plane_auth = control_plane_auth is None
+        self._control_plane_auth = control_plane_auth or (
+            build_request_authenticator(connector_config.control_plane_auth, verify=self._httpx_verify)
+            if connector_config.control_plane_auth else HeaderAuthenticator(
+                "X-Enrollment-Token", SecretSource(lambda: self._enrollment_token), optional=True,
+            )
+        )
+
+        self._legacy_token_provider = DSXEnrollmentTokenProvider(
+            service_url(self.dsx_connect_url, API_PREFIX_V1, DSXConnectAPI.CONNECTORS_PREFIX, "token"),
+            SecretSource(lambda: self._enrollment_token), verify=self._httpx_verify,
+        )
+
+        # Prefer dsx_connect_sdk root client domains for legacy core API calls.
         self._sdk = None
         try:
             sdk_client_cls, _core_error_cls = load_sdk()
@@ -419,8 +436,13 @@ class DSXConnector:
                     dsx_logging.warning(f"Connector unregistration failed: {unregister_resp.message}")
 
             # plugin shutdown
-            if self.shutdown_handler:
-                await self.shutdown_handler()
+            try:
+                if self.shutdown_handler:
+                    await self.shutdown_handler()
+            finally:
+                await self._legacy_token_provider.close()
+                if self._owns_control_plane_auth:
+                    await self._control_plane_auth.close()
 
         docs_enabled = not connector_auth_enabled()
         return FastAPI(
@@ -484,10 +506,26 @@ class DSXConnector:
         self.preview_provider = func
         return func
 
-    def asset_discovery(self, func: Callable[..., Awaitable[AssetDiscoveryResponse] | AssetDiscoveryResponse]):
-        """Register a non-mutating asset inventory provider."""
-        self.asset_discovery_handler = func
-        return func
+    def asset_discovery(self, func=None, *, path=None):
+        """Register inventory and its connector-defined discovery matching path."""
+        from functools import wraps
+        from shared.discovery.filters import DiscoveryFilter, filter_assets
+
+        def register(handler):
+            @wraps(handler)
+            async def filtered(*args, **kwargs):
+                rules = DiscoveryFilter(self.connector_config.discovery_filter)
+                if rules.rules and path is None:
+                    return AssetDiscoveryResponse(asset_type="asset", status="unsupported", unsupported=True,
+                                                  message="discovery_filter_mapping_not_supported")
+                result = handler(*args, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
+                response = result if isinstance(result, AssetDiscoveryResponse) else AssetDiscoveryResponse.model_validate(result)
+                return filter_assets(response, rules, path) if rules.rules else response
+            self.asset_discovery_handler = filtered
+            return filtered
+        return register(func) if func is not None else register
 
     def object_listing(self, func: Callable[..., Awaitable[ObjectListingResponse] | ObjectListingResponse]):
         """Register a paged, non-mutating object listing provider for protected scopes."""
@@ -551,32 +589,20 @@ class DSXConnector:
     # ---- Auth helpers (dsx-connect API) ----
     def _apply_access_token(self, data: dict | None):
         try:
-            if isinstance(data, dict) and data.get("access_token"):
-                self._access_token = data.get("access_token")
-                exp_in = int(data.get("expires_in") or 0)
-                import time as _t
-                self._access_expiry_ts = int(_t.time()) + max(0, exp_in - 5)
+            self._legacy_token_provider.update(data)
         except Exception:
             pass
 
     def _auth_headers(self) -> dict:
-        if self._access_token:
-            return {"Authorization": f"Bearer {self._access_token}"}
-        return {}
+        return HeaderAuthenticator(
+            "Authorization", SecretSource(self._legacy_token_provider.peek), prefix="Bearer ", optional=True,
+        ).headers_sync()
 
     async def _ensure_access_token(self):
         if not self._enrollment_token:
             return
-        import time as _t
-        now = int(_t.time())
-        if self._access_token and self._access_expiry_ts and now < self._access_expiry_ts:
-            return
         try:
-            async with httpx.AsyncClient(verify=self._httpx_verify, timeout=10.0) as client:
-                url = service_url(self.dsx_connect_url, API_PREFIX_V1, DSXConnectAPI.CONNECTORS_PREFIX, "token")
-                r = await client.post(url, headers={"X-Enrollment-Token": self._enrollment_token})
-                if r.status_code == 200:
-                    self._apply_access_token(r.json())
+            await self._legacy_token_provider.get_token()
         except Exception:
             pass
 
@@ -737,6 +763,26 @@ class DSXConnector:
             "version": self.connector_version,
         }
 
+    def _control_plane_client(self, *, timeout):
+        return authenticated_async_client(self._control_plane_auth, self.dsx_connect_v2_url,
+                                          verify=self._httpx_verify, timeout=timeout)
+
+    async def enabled_monitor_scopes(self) -> list[dict]:
+        """Read current protection configuration; never infer protection from IAM."""
+        integration_id = self._ng_registered_integration_id
+        if not integration_id:
+            return []
+        base = self.dsx_connect_v2_url.rstrip("/") + "/api/v1/control-plane"
+        async with self._control_plane_client(timeout=10) as client:
+            integration = await client.get(base + "/integrations/" + integration_id)
+            integration.raise_for_status()
+            if not integration.json().get("enabled"):
+                return []
+            response = await client.get(base + "/scopes", params={"integration_id": integration_id})
+            response.raise_for_status()
+            return [scope for scope in response.json() if scope.get("integration_id") == integration_id
+                    and scope.get("enabled") and scope.get("mode") == "monitor"]
+
     def _ng_registration_payload(self) -> dict[str, Any]:
         integration_id = str(getattr(self.connector_config, "integration_id", "") or "").strip() or None
         payload: dict[str, Any] = {
@@ -803,10 +849,9 @@ class DSXConnector:
                 description="register_with_control_plane=false",
             )
         url = service_url(self.dsx_connect_v2_url, NG_API_PREFIX_V1, "control-plane", "connectors", "register")
-        headers = {"X-Enrollment-Token": self._enrollment_token} if self._enrollment_token else None
         try:
-            async with httpx.AsyncClient(verify=self._httpx_verify, timeout=20.0) as client:
-                resp = await client.post(url, json=self._ng_registration_payload(), headers=headers)
+            async with self._control_plane_client(timeout=20.0) as client:
+                resp = await client.post(url, json=self._ng_registration_payload())
                 resp.raise_for_status()
                 data = resp.json()
             if isinstance(data, dict) and data.get("integration_id"):
@@ -842,10 +887,9 @@ class DSXConnector:
             instance_id,
             "heartbeat",
         )
-        headers = {"X-Enrollment-Token": self._enrollment_token} if self._enrollment_token else None
         try:
-            async with httpx.AsyncClient(verify=self._httpx_verify, timeout=10.0) as client:
-                resp = await client.post(url, json=self._ng_heartbeat_payload(), headers=headers)
+            async with self._control_plane_client(timeout=10.0) as client:
+                resp = await client.post(url, json=self._ng_heartbeat_payload())
                 if resp.status_code == 404:
                     return await self.register_ng_control_plane()
                 resp.raise_for_status()
@@ -1162,6 +1206,7 @@ class DSXConnector:
                 "source": source,
                 "connectorInstanceId": self.connector_instance_id,
                 "connectorName": self.connector_id,
+                "repositoryAsset": self.connector_config.asset,
                 "itemCount": len(items),
                 "deferPublish": True,
             },
@@ -1171,9 +1216,8 @@ class DSXConnector:
     async def _scan_file_request_ng(self, scan_request: ScanRequestModel) -> StatusResponse:
         payload = self._ng_scan_batch_payload([scan_request])
         url = service_url(self.dsx_connect_v2_url, NG_API_PREFIX_V1, "execution", "jobs", "batch")
-        headers = {"X-Enrollment-Token": self._enrollment_token} if self._enrollment_token else None
-        async with httpx.AsyncClient(verify=self._httpx_verify, timeout=20.0) as client:
-            resp = await client.post(url, json=payload, headers=headers)
+        async with self._control_plane_client(timeout=20.0) as client:
+            resp = await client.post(url, json=payload)
             resp.raise_for_status()
             body = resp.json() if resp.content else {}
         self.scan_request_count += 1
@@ -1186,9 +1230,8 @@ class DSXConnector:
     async def _scan_file_request_batch_ng(self, scan_requests: list[ScanRequestModel]) -> StatusResponse:
         payload = self._ng_scan_batch_payload(scan_requests)
         url = service_url(self.dsx_connect_v2_url, NG_API_PREFIX_V1, "execution", "jobs", "batch")
-        headers = {"X-Enrollment-Token": self._enrollment_token} if self._enrollment_token else None
-        async with httpx.AsyncClient(verify=self._httpx_verify, timeout=20.0) as client:
-            resp = await client.post(url, json=payload, headers=headers)
+        async with self._control_plane_client(timeout=20.0) as client:
+            resp = await client.post(url, json=payload)
             resp.raise_for_status()
             body = resp.json() if resp.content else {}
         self.scan_request_count += len(scan_requests)

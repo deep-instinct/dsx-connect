@@ -67,6 +67,8 @@ secrets:
 
 dataVolume:
   enabled: true
+  # Retain cursor signing keys and monitoring checkpoints across pod restarts.
+  existingClaim: ""
   mountPath: "/app/data"
 
 # Uvicorn concurrency and pod replicas

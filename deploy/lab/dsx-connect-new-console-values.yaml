@@ -1,0 +1,7 @@
+# The scanner now registers with selab2.customers.deepinstinctweb.com.
+# Protected entity 65 belonged to the previous management environment and is invalid.
+# Merge this overlay with --reuse-values on the next DSX-Connect Helm upgrade.
+# Helm null removes the old key; omitting the header lets DSXA use its own default.
+# Valid application/scope-specific protected entities can still be configured.
+env:
+  DSX_CONNECT_V2_SCANNER__PROTECTED_ENTITY: null

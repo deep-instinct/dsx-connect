@@ -10,9 +10,14 @@ Connectors provide repository access, discovery, reads, and any supported monito
 | Filesystem | [Filesystem](filesystem.md) | Mounted storage, filesystem events, and polling options. |
 | AWS S3 | [AWS S3](aws-s3.md) | Credentials, S3-compatible endpoints, and event notifications. |
 | Azure Blob Storage | [Azure Blob Storage](azure-blob-storage.md) | Connection-string deployment and configured-container limitations. |
+| SharePoint | [SharePoint](sharepoint.md) | Tenant or explicit-site discovery; source implementation and validation limits documented. |
 | Atlassian Jira Cloud | [Jira](jira.md) | Read-only attachments, polling checkpoints, and explicit demo/production settings. |
 
-OneDrive, M365 Mail, SharePoint, and Salesforce also have source and charts in the repository. Their [legacy connector guides](../../../connectors/index.md) are not a statement of verified DSX-Connect 2 support. Check the adapter and chart's v2 registration, discovery, read, monitoring, and remediation behavior before adopting one for a v2 deployment.
+[SharePoint](sharepoint.md) now has source support for tenant site/library/folder discovery and explicit-site discovery for restricted identities. The tenant-discovery image is deployed in the lab; see the SharePoint guide for its tag and remaining validation. OneDrive retains its configured-user-drive boundary. Shared Graph code does not imply identical discovery or monitoring capabilities.
+
+Review [Credential visibility and permissions](credential-access.md) before provisioning any connector identity. Use [Discovery filters](discovery-filters.md) to select which accessible assets the connector returns; filters do not change provider permissions. Repository visibility and protected-scope selection are separate controls.
+
+M365 Mail and Salesforce also have source and charts in the repository. Their [legacy connector guides](../../../connectors/index.md) are not a statement of verified DSX-Connect 2 support.
 
 ## Prepare the deployment
 

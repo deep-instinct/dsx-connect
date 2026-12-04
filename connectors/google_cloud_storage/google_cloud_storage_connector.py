@@ -1,4 +1,5 @@
 import json
+import asyncio
 import os
 import threading
 from pathlib import Path
@@ -10,7 +11,7 @@ from starlette.responses import StreamingResponse
 import connectors.framework.dsx_connector as connector_framework
 from connectors.framework.dsx_connector import DSXConnector, apply_requested_action_config_update, resolve_item_action_request
 from connectors.framework.auth_hmac import require_dsx_hmac
-from connectors.google_cloud_storage.gcs_client import GCSClient
+from connectors.google_cloud_storage.composition import create_gcs_connections
 from connectors.google_cloud_storage.gcs_discoverer import GCSDiscoverer
 from connectors.google_cloud_storage.gcs_reader import GCSReader
 from shared.object_storage import ObjectRef, ObjectScope
@@ -69,7 +70,8 @@ except Exception:
 
 connector = DSXConnector(config)
 
-gcs_client = GCSClient()
+gcs_connections = create_gcs_connections(config)
+gcs_client = gcs_connections.storage
 gcs_reader = GCSReader(client=gcs_client)
 gcs_discoverer = GCSDiscoverer(client=gcs_client)
 
@@ -151,7 +153,7 @@ def _list_cloud_asset_inventory_buckets(
     except Exception as exc:
         raise RuntimeError("google-cloud-asset is required for Cloud Asset Inventory discovery") from exc
 
-    client = asset_v1.AssetServiceClient()
+    client = gcs_connections.asset_client()
     request = {
         "parent": parent,
         "asset_types": ["storage.googleapis.com/Bucket"],
@@ -323,7 +325,7 @@ def _start_pubsub_monitor():
     if endpoint:
         client_options["api_endpoint"] = endpoint
 
-    subscriber = pubsub_v1.SubscriberClient(client_options=client_options or None)
+    subscriber = gcs_connections.subscriber_client(client_options=client_options or None)
     if subscription_name.startswith("projects/"):
         subscription_path = subscription_name
     else:
@@ -749,7 +751,7 @@ def _list_filtered_cloud_asset_inventory_buckets(
     return selected[:effective_limit], next_cursor
 
 
-@connector.asset_discovery
+@connector.asset_discovery(path=lambda asset: asset.selector)
 async def asset_discovery_handler(
     asset_type: str = "bucket",
     source: str = "configured_asset",
@@ -1044,7 +1046,7 @@ async def item_action_handler(scan_event_queue_info: ScanRequestModel) -> Status
 
 @connector.config_update
 async def config_update_handler(payload: dict):
-    global gcs_client
+    global gcs_connections, gcs_client, gcs_reader, gcs_discoverer
     changed = False
     creds_changed = False
 
@@ -1152,18 +1154,18 @@ async def config_update_handler(payload: dict):
         persisted = False
         persist_detail = f"persist_error:{type(e).__name__}"
 
-    if "GOOGLE_APPLICATION_CREDENTIALS" in gcs_updates:
-        cred_path = gcs_updates["GOOGLE_APPLICATION_CREDENTIALS"]
-        if cred_path:
-            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = cred_path
-        else:
-            os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
-
     if creds_changed:
-        try:
-            gcs_client = GCSClient()
-        except Exception:
-            pass
+        if _monitor_thread and _monitor_thread.is_alive():
+            _monitor_stop.set()
+            await asyncio.to_thread(_monitor_thread.join, timeout=10)
+            if _monitor_thread.is_alive():
+                raise HTTPException(status_code=409, detail="Pub/Sub monitor is stopping; retry configuration update")
+        gcs_connections = create_gcs_connections(config)
+        gcs_client = gcs_connections.storage
+        gcs_reader = GCSReader(client=gcs_client)
+        gcs_discoverer = GCSDiscoverer(client=gcs_client)
+        if _should_monitor():
+            _start_pubsub_monitor()
 
     out = await config_handler(connector.connector_running_model)
     out["persistence"] = {

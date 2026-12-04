@@ -539,7 +539,7 @@ def test_ui_scope_scan_uses_connector_object_listing(monkeypatch) -> None:
     monkeypatch.setattr(
         ui_routes,
         "_fetch_connector_object_listing",
-        lambda base_url, connector_name, *, scope, max_items: (
+        lambda base_url, connector_name, *, scope, max_items, accept=None: (
             [
                 {"identity": "bucket-a/one.pdf", "location": "one.pdf", "size_in_bytes": 123, "display_name": "Original filename.pdf"},
                 {"identity": "bucket-a/nested/two.docx", "location": "nested/two.docx"},
@@ -1595,9 +1595,9 @@ def test_jira_issue_scan_intersects_scope_and_validates_keys(monkeypatch):
     with pytest.raises(ValidationError):
         ui.UIScopeScanRequest(issue_keys=['RD-1) OR project = OTHER'])
     assert ui.UIScopeScanRequest(issue_keys=[' rd-1 ', 'RD-1']).issue_keys == ['RD-1']
-    scope = SimpleNamespace(integration_id='jira', resource_selector='project = RD', scope_id='rd', enabled=True)
+    scope = SimpleNamespace(integration_id='jira', resource_selector='project = RD', scope_id='rd', enabled=True, post_scan_policy={})
     cp = SimpleNamespace(get_scope_or_404=lambda _: scope,
-                         get_integration_or_404=lambda _: SimpleNamespace(platform='jira'),
+                         get_integration_or_404=lambda _: SimpleNamespace(platform='jira', config={}),
                          list_connector_instances=lambda **kwargs: [])
     monkeypatch.setattr(ui, '_connector_asset_endpoint', lambda *args: ('http://jira', 'jira'))
     def listing(*args, **kwargs):

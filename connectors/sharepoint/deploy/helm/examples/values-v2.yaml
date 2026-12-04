@@ -1,0 +1,21 @@
+# Build/tag an image containing the v2 inventory handlers and supply image.tag.
+# A separate release/Secret serves this SharePoint site and library.
+env:
+  DSXCONNECTOR_REGISTER_WITH_CORE: "false"
+  DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
+  DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
+  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
+  DSXCONNECTOR_PLATFORM: "sharepoint"
+  # Replace with a stable, unique tenant/site/library boundary. This grants no access.
+  DSXCONNECTOR_PLATFORM_KEY: "tenant-id/sharepoint/site-name/Documents"
+  DSXCONNECTOR_DISPLAY_NAME: "SharePoint — Site Documents"
+  DSXCONNECTOR_SP_HOSTNAME: "example.sharepoint.com"
+  DSXCONNECTOR_SP_SITE_PATH: "site-name"
+  DSXCONNECTOR_SP_DRIVE_NAME: "Documents"
+  DSXCONNECTOR_SP_PROVIDER_MODE: "graph"
+  DSXCONNECTOR_ASSET: ""
+  DSXCONNECTOR_SP_WEBHOOK_ENABLED: "false"
+secrets:
+  # Required keys: DSXCONNECTOR_SP_TENANT_ID, DSXCONNECTOR_SP_CLIENT_ID,
+  # DSXCONNECTOR_SP_CLIENT_SECRET. Configure Graph permissions/admin consent.
+  name: sharepoint-credentials

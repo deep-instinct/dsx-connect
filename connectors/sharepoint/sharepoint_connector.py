@@ -1,6 +1,7 @@
 
 import asyncio
 import contextlib
+import os
 from typing import Any, Optional, Set
 
 import httpx
@@ -28,6 +29,7 @@ connector = DSXConnector(config)
 sp_client = SharePointClient(config)
 _subs_mgr: Optional[GraphDriveSubscriptionManager] = None
 _subs_task: Optional[asyncio.Task] = None
+_tenant_monitor_task: Optional[asyncio.Task] = None
 _delta_lock: Optional[asyncio.Lock] = None
 _webhook_delta_tasks: Set[asyncio.Task] = set()
 _delta_cursor_cache: Optional[str] = None
@@ -306,6 +308,32 @@ async def startup_event(base: ConnectorInstanceModel) -> ConnectorInstanceModel:
     dsx_logging.info(f"{base.name} configuration: {config_for_log(config)}.")
     dsx_logging.info(f"{base.name} startup completed.")
 
+    if config.sp_inventory_mode == "tenant":
+        global _tenant_monitor_task
+        config.capabilities = {**config.capabilities, "remediate": False, "monitor": bool(config.monitor), "events": bool(config.monitor)}
+        base.asset_display_name = config.sp_hostname
+        base.meta_info = "SharePoint site/library discovery; protection is selected in the console"
+        if config.monitor:
+            from shared.graph.scope_monitor import SharePointScopeMonitor
+            from shared.graph.drive_inventory import inventory_error
+            monitor = SharePointScopeMonitor(lambda: sp_client, connector.enabled_monitor_scopes,
+                                             connector.scan_file_request_batch,
+                                             os.getenv("DSXCONNECTOR_DATA_DIR", "data"))
+
+            async def poll_scopes():
+                while True:
+                    try:
+                        await monitor.poll_once()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        _, message = inventory_error(exc)
+                        dsx_logging.warning("SharePoint scope monitor: %s", message)
+                    await asyncio.sleep(config.sp_monitor_interval_seconds)
+
+            _tenant_monitor_task = asyncio.create_task(poll_scopes())
+        return base
+
     # Derive SharePoint connection details from ASSET (URL) once at startup, and
     # pre-compute the resolved asset base path inside the drive applying FILTER.
     # This avoids re-parsing in handlers and keeps locations stable.
@@ -464,6 +492,10 @@ async def shutdown_event():
             with contextlib.suppress(asyncio.CancelledError):
                 await task
             _webhook_delta_tasks.discard(task)
+    if _tenant_monitor_task:
+        _tenant_monitor_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await _tenant_monitor_task
     try:
         await sp_client.aclose()
     except Exception:
@@ -661,6 +693,9 @@ async def full_scan_handler(
             functionality is not supported. (For connectors without full scan support, return an error response.)
     """
     # Iterate files and enqueue scan requests
+    if config.sp_inventory_mode == "tenant":
+        return StatusResponse(status=StatusResponseEnum.NOTHING,
+                              message="Select protected libraries or folders in the Operator Console to scan.")
     try:
         base_path = _drive_base_path()
         _, eff_filter = _asset_scope()
@@ -799,6 +834,8 @@ async def full_scan_handler(
 @connector.preview
 async def preview_provider(limit: int) -> list[str]:
     items: list[str] = []
+    if config.sp_inventory_mode == "tenant":
+        return items
     try:
         base_path = _drive_base_path()
         _, eff_filter = _asset_scope()
@@ -840,6 +877,10 @@ async def item_action_handler(scan_event_queue_info: ScanRequestModel) -> ItemAc
         SimpleResponse: A response indicating that the remediation action was performed successfully,
             or an error if the action is not implemented.
     """
+    if config.sp_inventory_mode == "tenant":
+        return ItemActionStatusResponse(status=StatusResponseEnum.NOTHING,
+                                       item_action=ItemActionEnum.NOT_IMPLEMENTED,
+                                       message="Tenant discovery currently supports detect-only scanning.")
     requested_action, target_path, target_filename = _resolve_requested_item_action(scan_event_queue_info)
     dsx_logging.debug(f"SharePoint item_action_handler action={requested_action} target={scan_event_queue_info.location}")
     # DELETE
@@ -1053,6 +1094,27 @@ async def webhook_handler(event: dict):
         return StatusResponse(status=StatusResponseEnum.SUCCESS, message="Webhook processed")
     except Exception as e:
         return StatusResponse(status=StatusResponseEnum.ERROR, message=f"Webhook error: {e}")
+
+
+
+
+@connector.asset_discovery(path=lambda asset: asset.metadata["discovery_path"])
+async def asset_discovery_handler(
+    asset_type: str = "folder", source: str = "configured_asset",
+    limit: int = 100, cursor: str | None = None,
+    asset_filter_mode: str | None = None, asset_filter_value: str | None = None,
+):
+    from shared.graph.drive_inventory import discover_drive_assets
+
+    return await discover_drive_assets(sp_client, asset_type, source, limit, cursor,
+                                       asset_filter_mode, asset_filter_value)
+
+
+@connector.object_listing
+async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str | None = None):
+    from shared.graph.drive_inventory import list_drive_objects
+
+    return await list_drive_objects(sp_client, scope, limit, cursor)
 
 
 if __name__ == "__main__":

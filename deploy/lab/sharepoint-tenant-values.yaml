@@ -1,0 +1,35 @@
+image:
+  repository: dsxconnect/sharepoint-connector
+  tag: 0.3.51-tenant-auth-20261203
+fullnameOverride: sharepoint-connector
+workers: 1
+replicaCount: 1
+dataVolume:
+  enabled: true
+  existingClaim: sharepoint-connector-data
+  mountPath: /app/data
+auth_dsxconnect:
+  enabled: false
+  enrollmentSecretName: dsx-dsx-connect-api-auth-enrollment
+secrets:
+  name: sharepoint-credentials
+env:
+  LOG_LEVEL: info
+  DSXCONNECTOR_APP_ENV: prod
+  DSXCONNECTOR_REGISTER_WITH_CORE: "false"
+  DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
+  DSXCONNECTOR_DSX_CONNECT_URL: http://dsx-connect-api:8091
+  DSXCONNECTOR_DSX_CONNECT_V2_URL: http://dsx-connect-api:8091
+  DSXCONNECTOR_PLATFORM: sharepoint
+  DSXCONNECTOR_PLATFORM_KEY: d1509054-f881-493e-9d8e-e69932e4e865/sharepoint
+  DSXCONNECTOR_INSTANCE_ID: sharepoint-lab-1
+  DSXCONNECTOR_DISPLAY_NAME: SharePoint — 5dh
+  DSXCONNECTOR_VERSION: 0.3.51-tenant-auth-20261203
+  DSXCONNECTOR_SP_HOSTNAME: 5dh.sharepoint.com
+  DSXCONNECTOR_SP_INVENTORY_MODE: tenant
+  DSXCONNECTOR_SP_DISCOVERY_SITES: '[]'
+  DSXCONNECTOR_SP_DISCOVERY_INCLUDE_FOLDERS: "false"
+  DSXCONNECTOR_ASSET: ""
+  DSXCONNECTOR_SP_WEBHOOK_ENABLED: "false"
+  DSXCONNECTOR_MONITOR: "true"
+  DSXCONNECTOR_ITEM_ACTION: nothing

@@ -9,8 +9,8 @@ from shared.dsx_logging import dsx_logging
 def build_drive_item_path(parent_reference: dict, name: str) -> str:
     """Normalize a drive item's relative path inside its drive."""
     path = (parent_reference or {}).get("path") or ""
-    if path.startswith("/drive/root:"):
-        path = path[len("/drive/root:"):]
+    if "/root:" in path:
+        path = path.split("/root:", 1)[1]
     return (path.strip("/") + "/" + name).strip("/") if path else name
 
 

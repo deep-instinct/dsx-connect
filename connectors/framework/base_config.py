@@ -1,7 +1,8 @@
 from typing import Optional
-from pydantic import HttpUrl, Field
+from pydantic import HttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings
 from shared.models.connector_models import ItemActionEnum
+from shared.auth.config import HttpAuthSettings
 
 
 class BaseConnectorConfig(BaseSettings):
@@ -19,6 +20,19 @@ class BaseConnectorConfig(BaseSettings):
 
     You can also read in an optional .env file, which will be ignored if not available
     """
+    control_plane_auth: HttpAuthSettings | None = Field(
+        default=None, description="Optional outbound DSX authentication; defaults to legacy enrollment token.",
+    )
+    discovery_filter: str = Field(default="", description="Ordered rsync-style deployment discovery rules, one +/- rule per line.")
+
+    @field_validator("discovery_filter")
+    @classmethod
+    def validate_discovery_filter(cls, value):
+        from shared.discovery.filters import DiscoveryFilter
+        DiscoveryFilter(value)
+        return value
+
+    inventory_cursor_secret: SecretStr | None = Field(default=None, repr=False)
     name: str = 'dsx-connector'
     connector_url: HttpUrl = Field(
         default="http://0.0.0.0:8588",
@@ -88,4 +102,5 @@ class BaseConnectorConfig(BaseSettings):
         env_prefix = "DSXCONNECTOR_"
         env_file = ".env"
         env_file_encoding = "utf-8"
+        env_nested_delimiter = "__"
         extra = "forbid"

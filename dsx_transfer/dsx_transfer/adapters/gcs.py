@@ -62,6 +62,9 @@ def _default_gcs_writer(*, client: Any | None = None) -> ObjectWriter:
             "GCS transfers require the google_cloud_storage connector package."
         ) from exc
     try:
+        if client is None:
+            from connectors.google_cloud_storage.composition import create_gcs_client
+            client = create_gcs_client()
         return GCSWriter(client=client)
     except Exception as exc:
         raise RuntimeError(

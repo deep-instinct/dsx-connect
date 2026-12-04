@@ -117,7 +117,7 @@ def _connector_asset_endpoint(
 
 def _default_asset_type_for_platform(platform: str | None) -> str:
     normalized = str(platform or "").strip().lower().replace("-", "_")
-    if normalized == "filesystem":
+    if normalized in {"filesystem", "sharepoint", "onedrive"}:
         return "folder"
     return "bucket"
 

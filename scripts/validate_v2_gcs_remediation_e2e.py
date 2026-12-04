@@ -21,7 +21,7 @@ except ModuleNotFoundError:  # pragma: no cover - exercised when imported as scr
     from scripts.validate_v2_proxy_reader import EICAR_SAMPLE, _get_json, _json_request
 
 if TYPE_CHECKING:
-    from connectors.google_cloud_storage.gcs_client import GCSClient
+    from connectors.google_cloud_storage.composition import create_gcs_client
 
 
 TERMINAL_ITEM_STATES = {"completed", "failed", "cancelled"}
@@ -294,11 +294,9 @@ def get_batch_job(*, api_base_url: str, job_id: str) -> dict[str, Any]:
 
 
 def build_gcs_client(*, credentials_path: str | None) -> "GCSClient":
-    from connectors.google_cloud_storage.gcs_client import GCSClient
+    from connectors.google_cloud_storage.composition import create_gcs_client
 
-    if credentials_path:
-        os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = credentials_path
-    return GCSClient()
+    return create_gcs_client(credentials_file=credentials_path)
 
 
 def upload_sample(*, gcs_client: "GCSClient", bucket: str, object_key: str) -> None:

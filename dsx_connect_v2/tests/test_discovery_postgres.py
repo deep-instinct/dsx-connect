@@ -98,3 +98,83 @@ def test_paged_request_resumes_after_restart_even_when_periodic_paused(discovery
     assert restarted.history(7,row.integration_id)['current']['discovered'] == 2
     with restarted._connect() as conn:
         assert conn.execute('SELECT completed_at FROM cp_discovery_refresh_queue WHERE integration_id=%s', (row.integration_id,)).fetchone()['completed_at'] is not None
+
+
+@pytest.mark.parametrize('reason',['manual','connector_online'])
+def test_requested_failure_finishes_without_retry_while_paused(discovery,reason):
+    from dsx_connect_v2.control_plane.coverage_inventory import store_page
+    store,row=discovery
+    config=DiscoverySettings(periodic_enabled=False)
+    with store._connect() as conn:
+        store_page(conn,row.integration_id,'bucket',[{'selector':'known'}])
+    request=store.request([row.integration_id],reason)[0]['request_id']
+    calls=[]
+    def fail(*args):
+        calls.append(True)
+        raise RuntimeError('unavailable')
+    _refresh_one(store,row,fail,config)
+    with store._connect() as conn:
+        queue=conn.execute('SELECT * FROM cp_discovery_refresh_queue WHERE integration_id=%s',(row.integration_id,)).fetchone()
+        assert queue['outcome']=='error' and queue['completed_at'] is not None
+        audit=conn.execute('SELECT * FROM cp_discovery_refresh_audit WHERE request_id=%s',(request,)).fetchone()
+        assert audit['outcome']=='error' and audit['completed_at'] is not None
+        conn.execute("UPDATE cp_asset_inventory_status SET last_attempt_at=clock_timestamp()-INTERVAL '1 day' WHERE integration_id=%s",(row.integration_id,))
+    _refresh_one(store,row,fail,config)
+    assert len(calls)==1
+    assert store.history(7,row.integration_id)['current']['discovered']==1
+    store.request([row.integration_id],reason)
+    _refresh_one(store,row,fail,config)
+    assert len(calls)==2
+
+
+def test_failed_periodic_attempt_waits_a_full_refresh_interval(discovery):
+    store,row=discovery
+    calls=[]
+    def fail(*args):
+        calls.append(True)
+        raise RuntimeError('unavailable')
+    _refresh_one(store,row,fail)
+    with store._connect() as conn:
+        conn.execute("UPDATE cp_asset_inventory_status SET last_attempt_at=clock_timestamp()-INTERVAL '2 minutes' WHERE integration_id=%s",(row.integration_id,))
+    _refresh_one(store,row,fail)
+    assert len(calls)==1
+    with store._connect() as conn:
+        conn.execute("UPDATE cp_asset_inventory_status SET last_attempt_at=clock_timestamp()-INTERVAL '6 minutes',consecutive_failures=99 WHERE integration_id=%s",(row.integration_id,))
+    _refresh_one(store,row,fail)
+    assert len(calls)==2
+
+
+def test_failure_cannot_consume_a_newer_queued_request(discovery):
+    store,row=discovery
+    first=store.request([row.integration_id])[0]['request_id']
+    newer=[]
+    def fail(*args):
+        newer.append(store.request([row.integration_id])[0]['request_id'])
+        raise RuntimeError('unavailable')
+    _refresh_one(store,row,fail,DiscoverySettings(periodic_enabled=False))
+    with store._connect() as conn:
+        queue=conn.execute('SELECT * FROM cp_discovery_refresh_queue WHERE integration_id=%s',(row.integration_id,)).fetchone()
+        assert queue['request_id']==newer[0] and queue['completed_at'] is None
+        assert conn.execute('SELECT outcome FROM cp_discovery_refresh_audit WHERE request_id=%s',(first,)).fetchone()['outcome']=='superseded'
+
+
+def test_migration_preserves_policy_and_only_finishes_matching_old_failures(discovery):
+    from psycopg.types.json import Jsonb
+    store,row=discovery
+    old_policy={**store.settings()['settings'],'interval_seconds':600,'concurrency':4,'retry_initial_seconds':60,'retry_max_seconds':900}
+    failed=store.request([row.integration_id])[0]['request_id']
+    with store._connect() as conn:
+        conn.execute('UPDATE cp_discovery_settings SET settings=%s WHERE singleton',(Jsonb(old_policy),))
+        conn.execute("INSERT INTO cp_asset_inventory_status(integration_id,state,active_request_id) VALUES(%s,'error',%s)",(row.integration_id,failed))
+    apply_schema(URL)
+    migrated=store.settings()
+    assert migrated['settings']=={key:value for key,value in old_policy.items() if not key.startswith('retry_')}
+    with store._connect() as conn:
+        queue=conn.execute('SELECT * FROM cp_discovery_refresh_queue WHERE integration_id=%s',(row.integration_id,)).fetchone()
+        assert queue['outcome']=='error' and queue['completed_at'] is not None
+    newer=store.request([row.integration_id])[0]['request_id']
+    apply_schema(URL)
+    assert store.settings()['revision']==migrated['revision']
+    with store._connect() as conn:
+        queue=conn.execute('SELECT * FROM cp_discovery_refresh_queue WHERE integration_id=%s',(row.integration_id,)).fetchone()
+        assert queue['request_id']==newer and queue['completed_at'] is None

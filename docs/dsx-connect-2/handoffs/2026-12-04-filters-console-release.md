@@ -1,0 +1,29 @@
+# Connector and filter changes — December 4, 2026
+
+## Code and documentation
+
+- Extract shared repository and control-plane authenticators; retain native SDK credential refresh. GCS composition injects its storage, inventory, and Pub/Sub clients.
+- Add shared Graph inventory, tenant SharePoint site/library discovery, explicit-site bootstrap, signed cursors, and qualified file locations. SharePoint inventory defaults to document-library roots grouped by site. OneDrive remains a configured-user-drive adapter.
+- Introduce ordered, first-match rsync-style deployment discovery rules and connector-defined matching paths for SharePoint, OneDrive, S3, GCS, Azure Blob, Filesystem, and Jira. Permissions govern access; discovery rules select visible inventory.
+- Add profile-owned protection rules to scan enumeration and submission, including matching monitoring events. Quarantine folders are excluded before user rules. Document assignment behavior, path requirements, and provider limitations. Profile-owned monitoring enablement remains pending.
+- Improve console navigation, identifier display/copy, page-size selection, bounded discovery continuation, and disconnected-network handling.
+- Bump SharePoint, OneDrive, and Salesforce source/chart versions to 2.0.0. A version bump alone does not publish an image or establish connector feature parity.
+- Include discovery cadence migration/coverage work and Console Guide documentation already present in the working tree.
+
+## Lab deployment status
+
+SharePoint Helm release revision 2 uses `dsxconnect/sharepoint-connector:0.3.51-tenant-auth-20261203` with library-root inventory and persistent cursor/checkpoint storage. Its protected scope remains intact. AWS, GCS, and Azure use the previously deployed shared-auth pilot images; see the [pilot handoff](2026-12-03-shared-auth-pilot.md). Later GCS composition changes and discovery/protection filters remain source-only and need rebuilt/deployed components plus provider validation.
+
+On December 4, only the console network fix was applied to the existing HTML ConfigMap, followed by a successful API rollout. The served HTML was compared with the exact patched template. This targeted deployment did not publish pending protection-profile UI/backend features.
+
+Asset requests now have a five-second timeout, filter edits immediately abort stale requests before debounce, and disconnected-network errors explain that the visible rows are previously loaded results. The existing bounded page-fill operation also constrains each batch by its remaining time budget. Automated JavaScript checks exercise fetch/body timeouts, cancellation, and successful cleanup.
+
+Local Docker development workloads are stopped. No credential values are included in the deployment notes or Helm values. Repository checks and metadata discovery do not establish complete file-read or monitoring coverage; validate approved test scopes before broad adoption.
+
+## Pre-commit validation
+
+- Control-plane suite: 465 passed, 35 skipped (including optional integration checks).
+- Shared auth/discovery/protection/Graph and connector mapping checks: 107 passed.
+- GCS connector suite, in its own process: 41 passed. Connector HTTP tests use a module-global app, so mixing multiple connector applications in one test process can produce route-isolation failures; the GCS endpoint check passes when run with its own service suite.
+- SharePoint, OneDrive, and Salesforce Helm charts pass lint. MkDocs builds successfully with existing documentation warnings. JavaScript syntax and the focused timeout/cancellation tests pass.
+- Changed-file credential/private-key checks reported no matches. Local credential files remain outside the repository.

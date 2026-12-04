@@ -1,5 +1,7 @@
 # Google Cloud Storage Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 {% include-markdown "shared/connectors/google-cloud-storage/_intro.md" %}
 
 ---
@@ -382,3 +384,7 @@ helm uninstall gcs -n dsx-connect
 ## Operate protected assets
 
 After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
+
+## Deployment discovery filters
+
+Rules match bucket names and configured `bucket/prefix` assets, without a `gs://` or project prefix. This applies to SDK and Cloud Asset Inventory discovery. Object-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

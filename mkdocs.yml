@@ -130,6 +130,10 @@ nav:
       - PostgreSQL and RabbitMQ: dsx-connect-2/deployment/postgres-rabbitmq.md
       - Connectors:
           - Overview: dsx-connect-2/deployment/connectors/index.md
+          - Credential Visibility and Permissions: dsx-connect-2/deployment/connectors/credential-access.md
+          - Discovery Filters: dsx-connect-2/deployment/connectors/discovery-filters.md
+          - Protection Filters: dsx-connect-2/operations/protection-filters.md
+          - SharePoint: dsx-connect-2/deployment/connectors/sharepoint.md
           - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
           - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
           - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
@@ -141,6 +145,10 @@ nav:
       - Developer File API and Managed File Transfer: case-studies/developer-file-api-vs-mft.md
       - Scanning Windows Fileshares: case-studies/windows-fileshares.md
       - BTP Inline Scan Flow: case-studies/btp-inline-scan-diagram.md
+
+  - Console Guide:
+      - Overview: console-guide/index.md
+      - Settings: console-guide/settings.md
 
   - Operations:
       - Operating Connectors and Scans: dsx-connect-2/operations/connectors-and-scans.md

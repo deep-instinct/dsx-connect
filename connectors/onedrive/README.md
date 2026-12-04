@@ -95,3 +95,51 @@ Grant the Azure AD app the least privileges required:
 - `invoke release` – run clean → build → docker-build.
 
 Keep the README up to date when adding new env vars, permissions, or deployment behaviors.
+
+## DSX-Connect 2 inventory and scope scans
+
+SharePoint and OneDrive remain separate connectors, deployment images, credentials,
+and platform identities. Their v2 handlers share `shared/graph/drive_inventory.py`.
+
+- `type=folder&source=configured_asset` returns the configured root; root access is
+  not verified by this request (drive resolution still requires Graph access).
+- `source=all` verifies the root and enumerates it plus its immediate folders.
+  `source=inventory_enumeration` returns only those immediate folders.
+- Older v2 control planes may request `type=bucket`; this is accepted as a
+  compatibility alias, and responses still report `asset_type=folder`.
+- Discovery follows Graph pagination and supports name prefix, suffix, and contains
+  filters. Cursors are authenticated and bound to the tenant, drive, root and filters.
+- The object-listing endpoint recursively enumerates files within a selected scope,
+  applies the connector file filter, and returns item IDs for the existing proxy reader.
+  Remote shortcuts and deleted items are excluded. Empty pages may have a next cursor.
+- Canonical selectors contain the connector platform, tenant, drive ID and path,
+  keeping equal folder names in different drives distinct. Existing drive-relative
+  paths remain accepted when they are inside the configured root.
+
+This is inventory **within one configured drive**, not tenant-wide discovery of
+SharePoint sites/libraries or OneDrive users. SharePoint REST/list mode remains a
+legacy path and returns unsupported for these v2 handlers. Graph children traversal
+is not a point-in-time snapshot; concurrent repository changes may require a rescan.
+Monitoring and remediation still need live v2 validation before production use.
+
+See `deploy/helm/examples/values-v2.yaml` for separate v2 registration settings.
+Build an image from the updated source before using that example; the existing chart
+version alone does not establish that an older published image has these handlers.
+Console users and integration-scoped RBAC are not implemented by this change.
+
+## Shared authentication
+
+Repository authentication is supplied by the [shared authentication package](../../shared/auth/README.md).
+The common `DSXCONNECTOR_REPOSITORY_AUTH__*` settings support client-secret
+references, certificates, workload federation and managed identity. Existing
+provider-specific tenant/client/secret settings remain compatible. Repository
+clients can also receive a `TokenProvider` directly for composition or testing.
+
+DSX registration, heartbeats and scan submission use a separately configured
+`DSXCONNECTOR_CONTROL_PLANE_AUTH__*` authenticator. Selecting an outbound scheme
+requires matching support on the DSX server. This does not configure tenant trust,
+server-side Entra validation, or permissions automatically.
+
+## Deployment discovery filters
+
+`DSXCONNECTOR_DISCOVERY_FILTER` supports ordered rsync-style include/exclude rules in rebuilt images containing the shared discovery matcher. The first matching rule wins; unmatched paths are included. OneDrive discovery paths are `users/<configured-user-id>/<drive-relative-folder-path>`, using the exact configured user ID or UPN. The root is `users/<configured-user-id>`. This only selects the root/immediate folders returned as inventory; it does not change repository permissions or file enumeration/monitoring. See [Discovery filters](../../docs/dsx-connect-2/deployment/connectors/discovery-filters.md) for syntax, examples, and unsupported constructs.

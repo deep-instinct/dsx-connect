@@ -1,10 +1,11 @@
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Literal
 
 from pydantic import HttpUrl, Field, AliasChoices, SecretStr
 from shared.models.connector_models import ItemActionEnum
 from connectors.framework.base_config import BaseConnectorConfig
+from shared.auth.entra import EntraAuthSettings
 from shared.dev_env import load_devenv
 
 class SharepointConnectorConfig(BaseConnectorConfig):
@@ -22,6 +23,16 @@ class SharepointConnectorConfig(BaseConnectorConfig):
 
     You can also read in an optional .env file, which will be ignored is not available
     """
+    repository_auth: EntraAuthSettings | None = Field(
+        default=None, description="Shared authentication settings; legacy Entra fields remain supported.",
+    )
+
+    sp_inventory_mode: Literal["configured", "tenant"] = "configured"
+    sp_discovery_sites: list[str] = Field(default_factory=list, description="Optional site URLs/IDs; required for Sites.Selected discovery.")
+    sp_discovery_include_folders: bool = False
+    monitor: bool = False
+    sp_monitor_interval_seconds: int = Field(default=30, ge=5, le=3600)
+
     name: str = 'sharepoint-connector'
     connector_url: HttpUrl = Field(default="http://localhost:8620",
                                    description="Base URL (http(s)://ip.add.ddr.ess|URL:port) of this connector entry point")

@@ -21,6 +21,10 @@ spec:
           env:
             - name: PYTHONUNBUFFERED
               value: "1"
+            {{- if not (hasKey .Values.env "DSXCONNECTOR_CONNECTOR_URL") }}
+            - name: DSXCONNECTOR_CONNECTOR_URL
+              value: "http://{{ include "onedrive-connector.fullname" . }}:{{ .Values.service.port }}"
+            {{- end }}
             - name: DSXCONNECTOR_AUTH__ENABLED
               value: {{ .Values.auth_dsxconnect.enabled | quote }}
             - name: DSXCONNECTOR_AUTH__CLOCK_SKEW_SECONDS
@@ -33,8 +37,12 @@ spec:
                   key: {{ .Values.auth_dsxconnect.enrollmentKey | quote }}
             {{- end }}
             {{- range $key, $value := .Values.env }}
+            {{- /* Empty credential defaults must not shadow envFrom Secret values. */}}
+            {{- $credential := has $key (list "DSXCONNECTOR_ONEDRIVE_TENANT_ID" "DSXCONNECTOR_ONEDRIVE_CLIENT_ID" "DSXCONNECTOR_ONEDRIVE_CLIENT_SECRET" "DSXCONNECTOR_ONEDRIVE_USER_ID") }}
+            {{- if not (and $.Values.envSecretRefs $credential (empty $value)) }}
             - name: {{ $key }}
-              value: "{{ $value }}"
+              value: {{ $value | quote }}
+            {{- end }}
             {{- end }}
           {{- if .Values.envSecretRefs }}
           envFrom:

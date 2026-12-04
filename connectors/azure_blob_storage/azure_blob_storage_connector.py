@@ -96,7 +96,7 @@ def _matches_asset_filter(value: str, *, mode: str | None, needle: str | None) -
     return True
 
 
-@connector.asset_discovery
+@connector.asset_discovery(path=lambda asset: asset.selector)
 async def asset_discovery_handler(
     asset_type: str = "bucket",
     source: str = "configured_asset",

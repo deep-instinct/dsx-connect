@@ -1199,18 +1199,43 @@ def _fetch_connector_objects_page(
     return payload if isinstance(payload, dict) else None
 
 
+def _protection_listing_predicate(scope, integration):
+    from shared.protection.filters import ProtectionFilter, relative_path
+    from dsx_connect_v2.control_plane.config_models import resolve_policy_runtime_config
+    policy = resolve_policy_runtime_config(integration.config, scope.post_scan_policy)
+    selection = ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+    def accept(item):
+        metadata = item.get("metadata") or {}
+        data = {"path": item.get("location"), "metainfo": item.get("display_name")}
+        if metadata.get("issue_key") and metadata.get("filename"):
+            data["protectionPath"] = metadata["issue_key"] + "/" + metadata["filename"]
+        try:
+            path = relative_path(scope.resource_selector, item.get("identity") or "", data, platform=integration.platform)
+        except ValueError as exc:
+            if selection.has_rules:
+                raise HTTPException(422, {"code": str(exc)}) from exc
+            path = str(item.get("display_name") or item.get("location") or "").strip("/")
+        return selection.allows(path, repository_path=item.get("identity"))
+    return accept, selection
+
+
 def _fetch_connector_object_listing(
     base_url: str | None,
     connector_name: str | None,
     *,
     scope: str,
     max_items: int,
+    accept=None,
 ) -> tuple[list[dict[str, Any]], bool, int]:
     objects: list[dict[str, Any]] = []
     cursor: str | None = None
     pages = 0
     supported = False
+    seen_cursors = set()
     while len(objects) < max_items:
+        if cursor in seen_cursors:
+            raise HTTPException(502, "connector_cursor_did_not_advance")
+        seen_cursors.add(cursor)
         page_limit = min(1000, max_items - len(objects))
         payload = _fetch_connector_objects_page(
             base_url,
@@ -1230,7 +1255,7 @@ def _fetch_connector_object_listing(
         for raw in payload.get("objects") or []:
             if isinstance(raw, dict):
                 identity = str(raw.get("identity") or "").strip()
-                if identity:
+                if identity and (accept is None or accept(raw)):
                     objects.append(raw)
                     if len(objects) >= max_items:
                         break
@@ -2308,6 +2333,22 @@ def list_scan_results(
     )
 
 
+class UIProfileValidationRequest(BaseModel):
+    definition: dict[str, Any]
+
+
+@router.post("/policies/validate")
+def validate_profile(payload: UIProfileValidationRequest):
+    from dsx_connect_v2.control_plane.config_models import parse_policy_runtime_config
+    from shared.protection.filters import ProtectionFilter
+    try:
+        policy = parse_policy_runtime_config(payload.definition)
+        selection = ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid filter or quarantine path. Use one + pattern or - pattern per line; merge files, rule modifiers, and malformed patterns are not supported.") from exc
+    return {"status": "success", "always_excluded": list(selection.quarantine)}
+
+
 @router.get("/policies", response_model=UIPoliciesResponse)
 async def list_policies(
     integration_id: str | None = None,
@@ -2768,7 +2809,8 @@ def preview_scope_scan(
         page = None
     if not page or page.get("unsupported") or str(page.get("status") or "success").lower() != "success":
         return {"count": None, "exact": False, "scan_limit": 10000}
-    objects = page.get("objects") or []
+    accept, _ = _protection_listing_predicate(scope, integration)
+    objects = [item for item in (page.get("objects") or []) if isinstance(item, dict) and accept(item)]
     count = sum(1 for item in objects if isinstance(item, dict) and str(item.get("identity") or "").strip())
     return {
         "count": count,
@@ -2842,12 +2884,16 @@ async def submit_scope_scan(
             if integration.platform.lower() != "jira":
                 raise HTTPException(status_code=400, detail="Issue selection is only supported for Jira")
             listing_scope = f"({listing_scope}) AND (key in ({','.join(request.issue_keys)}))"
+        accept, selection = _protection_listing_predicate(scope, integration)
         listed_objects, listing_supported, listing_pages = _fetch_connector_object_listing(
             base_url,
             connector_name,
             scope=listing_scope,
             max_items=request.limit,
+            accept=accept,
         )
+        if selection.has_rules and not listing_supported:
+            raise HTTPException(409, "Protection filters require connector object listing with relative file paths.")
         if request.issue_keys and (not listing_supported or not listed_objects):
             raise HTTPException(status_code=400, detail="No eligible attachments on those issues within this protected scope and demo allowlist")
         preview_items: list[str] = []
@@ -2874,6 +2920,9 @@ async def submit_scope_scan(
                     scope.resource_selector,
                     object_identity,
                 )
+                metadata = listed.get("metadata") or {}
+                if metadata.get("issue_key") and metadata.get("filename"):
+                    payload_item["protectionPath"] = metadata["issue_key"] + "/" + metadata["filename"]
                 if listed.get("size_in_bytes") is not None:
                     payload_item["sizeInBytes"] = listed.get("size_in_bytes")
                 filename = listed.get("display_name") or (listed.get("metadata") or {}).get("filename")

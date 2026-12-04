@@ -9,7 +9,6 @@ import time
 from functools import partial
 from collections.abc import Iterator
 
-from azure.storage.blob import BlobServiceClient
 from azure.core.exceptions import (
     AzureError,
     ClientAuthenticationError,
@@ -23,9 +22,9 @@ from shared import file_ops
 from shared.file_ops import relpath_matches_filter, compute_prefix_hints
 from shared.dsx_logging import dsx_logging
 import tenacity
-import base64
-import binascii
-from azure.core.credentials import AzureNamedKeyCredential
+from shared.auth.azure import AzureBlobAuthenticator
+from shared.auth.contracts import SdkClientAuthenticator
+from shared.auth.secrets import SecretSource
 
 CHUNK_SIZE = int(os.getenv('CHUNK_SIZE', 1024 * 1024))
 
@@ -33,11 +32,6 @@ CHUNK_SIZE = int(os.getenv('CHUNK_SIZE', 1024 * 1024))
 _RETRYABLE_AZURE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
-
-
-def _clean(s: str) -> str:
-    # Undo common IDE artifacts
-    return s.strip().strip('"').strip("'").replace("\\;", ";")
 
 
 def _redact_azure_secret_text(msg: str) -> str:
@@ -70,60 +64,23 @@ def _is_retryable_azure_error(exc: BaseException) -> bool:
         return True
     return False
 
-def _maybe_b64_decode(s: str) -> str:
-    try:
-        raw = base64.b64decode(s, validate=True).decode("utf-8")
-        # sanity check that it looks like a connection string
-        if "AccountName=" in raw and ";" in raw:
-            return raw
-    except (binascii.Error, UnicodeDecodeError):
-        pass
-    return s
-
-def load_blob_service_client() -> BlobServiceClient:
-    # 1) plain env
-    conn = os.getenv("AZURE_STORAGE_CONNECTION_STRING", "")
-    if conn:
-        try:
-            return BlobServiceClient.from_connection_string(_clean(conn))
-        except Exception:
-            pass  # fall through to b64/file/pair
-
-    # 2) base64 env (preferred key name)
-    decoded = _maybe_b64_decode(conn)
-    if conn:
-        try:
-            return BlobServiceClient.from_connection_string(_clean(decoded))
-        except Exception:
-            pass
-
-    # 3) name/key pair (no semicolons at all)
-    name = os.getenv("AZURE_STORAGE_ACCOUNT_NAME")
-    key  = os.getenv("AZURE_STORAGE_ACCOUNT_KEY")
-    if name and key:
-        cred = AzureNamedKeyCredential(name, key)
-        return BlobServiceClient(account_url=f"https://{name}.blob.core.windows.net", credential=cred)
-
-
-    raise RuntimeError("No Azure Storage credentials found")
+def load_blob_service_client():
+    """Compatibility entry point; all credential composition lives in shared.auth."""
+    return AzureBlobAuthenticator().create_client()
 
 
 
 class AzureBlobClient:
-    def __init__(self, connection_string: str = None):
+    def __init__(self, connection_string: str = None, *, sdk_auth: SdkClientAuthenticator | None = None):
         self._chunk_size = CHUNK_SIZE
-        # if not connection_string:
-        #     connection_string = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-        # if not connection_string:
-        #     dsx_logging.error("AzureBlobClient must be initialized with an AZURE_STORAGE_CONNECTION_STRING")
-        #     raise ValueError("Missing Azure Storage connection string.")
-
         self.service_client = None
         self.init_error = None
         try:
-            self.service_client = load_blob_service_client()
-            # self.service_client = BlobServiceClient.from_connection_string(connection_string)
-            dsx_logging.info("Initialized AzureBlobClient with given connection string")
+            auth = sdk_auth or AzureBlobAuthenticator(
+                connection_string=SecretSource.literal(connection_string) if connection_string else None,
+            )
+            self.service_client = auth.create_client()
+            dsx_logging.info("Initialized authenticated Azure Blob client")
         except Exception as exc:
             self.init_error = str(exc)
             dsx_logging.error(

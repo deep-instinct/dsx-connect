@@ -519,10 +519,20 @@
       color: var(--accent-soft-ink);
     }
 
+    .assets-group-label { display: none; }
+    .assets-menu-caret { justify-self: end; transition: transform 120ms ease; }
+    #assets-nav-toggle { grid-template-columns: var(--control-height-sm) minmax(0, 1fr) 12px; }
+    #assets-nav-toggle[aria-expanded="true"] .assets-menu-caret { transform: rotate(90deg); }
+    .app.nav-collapsed #assets-nav-toggle { display: none; }
+    .app.nav-collapsed .assets-group-label {
+      display: grid; place-items: center; padding: 4px 0 2px;
+      color: var(--muted); cursor: default;
+    }
+    .app.nav-collapsed .assets-group-label svg { width: 14px; height: 14px; }
     .assets-subnav { display: grid; gap: 4px; margin: 4px 0 8px 12px; padding-left: 8px; border-left: 1px solid var(--line); }
     .assets-nav-item { display: grid; grid-template-columns: var(--control-height-sm) minmax(0, 1fr); align-items: center; gap: 4px; min-width: 0; text-align: left; background: transparent; border-color: transparent; white-space: nowrap; padding: 6px; }
     .assets-nav-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent-soft-ink); border-color: var(--accent); }
-    .app.nav-collapsed .assets-subnav { margin: 4px 0; padding: 0; border: 0; }
+    .app.nav-collapsed .assets-subnav { margin: 4px 0 8px 6px; padding-left: 3px; border-left: 1px solid var(--line); }
     .app.nav-collapsed .assets-nav-item { grid-template-columns: var(--control-height-sm); justify-content: center; padding: var(--space-3); }
 
     .rail-icon {
@@ -1857,7 +1867,10 @@
             <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="18" width="7" height="3" rx="1"/></svg></span>
             <span class="rail-label">Dashboard</span>
           </button>
-          <div class="assets-nav-group">
+          <div class="assets-nav-group" role="group" aria-label="Assets">
+            <span class="assets-group-label" title="Assets section — choose Connectors or Protected Assets" aria-hidden="true">
+              <span class="rail-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="M3 12.5 12 17l9-4.5M3 17.5 12 22l9-4.5"/></svg></span>
+            </span>
           <button class="rail-item" type="button" data-tab="assets" aria-selected="false" title="Assets" id="assets-nav-toggle" aria-expanded="false" aria-controls="assets-subnav">
             <span class="rail-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
@@ -1867,6 +1880,7 @@
               </svg>
             </span>
             <span class="rail-label">Assets</span>
+            <span class="assets-menu-caret" aria-hidden="true">›</span>
           </button>
             <div id="assets-subnav" class="assets-subnav hidden" aria-label="Assets views">
               <button type="button" class="assets-nav-item" data-assets-view="connectors" aria-label="Connectors" title="Connectors">
@@ -1973,13 +1987,11 @@
             </div><div class="dashboard-actions"><button type="submit" id="save-management-settings" disabled>Save aggregate settings</button><span id="management-policy-revision" class="dashboard-muted"></span></div></form>
             <p id="management-settings-message" role="status"></p><p id="management-aggregate-status" role="status">Loading daily aggregate status…</p>
           </div>
-          <div class="settings-card"><h3>Discovery policy</h3><p class="dashboard-muted">Periodic refresh can be paused while first-online and manual requests remain available. Changes apply to new attempts; an in-flight page finishes safely.</p>
+          <div class="settings-card"><h3>Discovery policy</h3><p class="dashboard-muted">Periodic refresh can be paused while first-online and manual requests remain available. Failed attempts wait for the next configured refresh. Changes apply to new attempts; an in-flight page finishes safely.</p>
           <form id="discovery-settings-form"><label class="discovery-periodic-toggle"><input type="checkbox" name="periodic_enabled">Enable periodic discovery</label>
             <div class="discovery-policy-grid">
               <label>Refresh interval (minutes)<input type="number" name="interval_minutes" min="0.5" max="1440" step="0.5" required></label>
               <label>Concurrent connectors per worker<input type="number" name="concurrency" min="1" max="16" required></label>
-              <label>Initial retry delay (seconds)<input type="number" name="retry_initial_seconds" min="5" max="3600" required></label>
-              <label>Maximum retry delay (seconds)<input type="number" name="retry_max_seconds" min="5" max="86400" required></label>
               <label>Pages per connector per pass<input type="number" name="max_pages_per_pass" min="1" max="100" required></label>
               <label>Request timeout (seconds)<input type="number" name="request_timeout_seconds" min="1" max="60" required></label>
             </div><div class="dashboard-actions"><button type="submit" id="save-discovery-settings" disabled>Save settings</button><span id="discovery-policy-revision" class="dashboard-muted"></span></div>
@@ -2055,6 +2067,8 @@
           </div>
           <footer class="table-footer" id="assets-footer">
             <div class="pager hidden" id="protected-assets-pager">
+              <label for="protected-page-size">Rows per page</label>
+              <select id="protected-page-size" aria-label="Assets per page"><option value="15">15</option><option value="30">30</option></select>
               <button type="button" id="protected-page-prev">Previous</button>
               <span id="protected-page-range"><strong>0-0</strong></span>
               <button type="button" id="protected-page-next">Next</button>
@@ -2336,7 +2350,7 @@
       <div class="drawer-header">
         <div>
           <h2 id="policy-editor-title">Protection Profile Editor</h2>
-          <p id="policy-editor-caption">Edit remediation and outcome handling.</p>
+          <p id="policy-editor-caption">Edit file selection, remediation, and outcome handling.</p>
         </div>
         <button class="icon-button" id="close-policy-editor" type="button" aria-label="Close protection profile editor" title="Close protection profile editor">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
@@ -2415,6 +2429,14 @@
                 </div>
               </div>
             </div>
+          </div>
+          <div>
+            <h3>Protection Filter</h3>
+            <label>Include / exclude rules
+              <textarea name="protection_filter" rows="6" spellcheck="false" placeholder="+ */&#10;+ *.pdf&#10;- *"></textarea>
+            </label>
+            <p class="muted">Rsync-style rules, one per line. First match wins; paths are relative to the protected asset. Empty means all files. Applies to scans and monitoring.</p>
+            <p class="muted" id="profile-quarantine-exclusion">Always excluded: di-quarantine/ and its contents.</p>
           </div>
           <div>
             <h3>Quarantine Folder Setting</h3>
@@ -2640,27 +2662,53 @@
     const defaultProfileStorageKey = "dsx-connect-v2-default-protection-profiles";
 
     async function fetchJson(url, options = {}, onResponse = null) {
-      const response = await fetch(url, {
-        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-        ...options,
-      });
-      if (response.status === 304 && onResponse) {
-        onResponse(response);
-        return null;
+      const {timeoutMs = 0, signal: callerSignal, ...requestOptions} = options;
+      const controller = timeoutMs > 0 ? new AbortController() : null;
+      let timedOut = false;
+      const forwardAbort = () => controller?.abort();
+      if (controller && callerSignal) {
+        if (callerSignal.aborted) controller.abort();
+        else callerSignal.addEventListener("abort", forwardAbort, {once: true});
       }
-      if (!response.ok) {
-        const body = await response.text();
-        let detail = body || response.statusText;
-        try {
-          detail = JSON.stringify(JSON.parse(body), null, 2);
-        } catch (error) {
-          // Plain-text and empty HTTP error responses are also valid.
+      const timer = controller ? setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs) : null;
+      try {
+        const response = await fetch(url, {
+          ...requestOptions,
+          headers: {"Content-Type": "application/json", ...(requestOptions.headers || {})},
+          signal: controller?.signal || callerSignal,
+        });
+        if (response.status === 304 && onResponse) {
+          onResponse(response);
+          return null;
         }
-        throw new Error(`Request failed (${response.status}): ${detail}`);
+        if (!response.ok) {
+          const body = await response.text();
+          let detail = body || response.statusText;
+          try {
+            const parsed = JSON.parse(body);
+            detail = parsed.detail?.message || (typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed, null, 2));
+          } catch (error) {
+            // Plain-text and empty HTTP error responses are also valid.
+          }
+          throw new Error(`Request failed (${response.status}): ${detail}`);
+        }
+        const payload = await response.json();
+        if (onResponse) onResponse(response);
+        return payload;
+      } catch (error) {
+        if (timedOut) {
+          const timeout = new Error("Connection timed out. Check your network or VPN connection.");
+          timeout.name = "TimeoutError";
+          throw timeout;
+        }
+        throw error;
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+        callerSignal?.removeEventListener("abort", forwardAbort);
       }
-      const payload = await response.json();
-      if (onResponse) onResponse(response);
-      return payload;
     }
 
     function escapeHtml(value) {
@@ -3583,7 +3631,7 @@
         if (!discoverySettingsDirty) {
           form.elements.periodic_enabled.checked = data.settings.periodic_enabled;
           form.elements.interval_minutes.value = data.settings.interval_seconds / 60;
-          for (const key of ["concurrency", "retry_initial_seconds", "retry_max_seconds", "max_pages_per_pass", "request_timeout_seconds"]) form.elements[key].value = data.settings[key];
+          for (const key of ["concurrency", "max_pages_per_pass", "request_timeout_seconds"]) form.elements[key].value = data.settings[key];
           discoverySettingsVersion = data.revision;
         }
         form.querySelectorAll("input").forEach((input) => input.disabled = !data.available);
@@ -3614,7 +3662,7 @@
       event.preventDefault();
       const form = event.currentTarget, settings = {periodic_enabled:form.elements.periodic_enabled.checked,
         interval_seconds:Math.round(Number(form.elements.interval_minutes.value) * 60)};
-      for (const key of ["concurrency", "retry_initial_seconds", "retry_max_seconds", "max_pages_per_pass", "request_timeout_seconds"]) settings[key] = Number(form.elements[key].value);
+      for (const key of ["concurrency", "max_pages_per_pass", "request_timeout_seconds"]) settings[key] = Number(form.elements[key].value);
       const button = document.getElementById("save-discovery-settings"); button.disabled = true;
       try {
         await fetchJson('/api/v1/ui/settings/discovery', {method:"PUT",body:JSON.stringify({settings,expected_revision:discoverySettingsVersion})});
@@ -4333,8 +4381,10 @@
           `,
           render: (asset) => {
             const assetName = asset.display_name || asset.selector;
+            const selectorText = Array.from(asset.selector || "");
+            const shortSelector = selectorText.length > 50 ? selectorText.slice(0, 50).join("") + "…" : asset.selector;
             const selectorDetail = asset.selector && asset.selector !== assetName
-              ? `<br><span class="mono">${escapeHtml(asset.selector)}</span>`
+              ? `<br><span class="copy-line"><span class="mono copy-value" title="${escapeHtml(asset.selector)}">${escapeHtml(shortSelector)}</span>${copyButton(asset.selector, "Copy full asset identifier")}</span>`
               : "";
             return `<span class="copy-line">${renderAssetProtectionIndicator(asset)}<strong class="copy-value">${escapeHtml(assetName)}</strong>${copyButton(assetName)}</span>${selectorDetail}`;
           },
@@ -5344,6 +5394,7 @@
       form.non_compliant_action.value = actions.non_compliant;
       form.not_scanned_action.value = actions.not_scanned;
       form.quarantine_folder_path.value = quarantinePath === "non-compliant" ? "di-quarantine" : quarantinePath;
+      form.protection_filter.value = definition.protection_filter || "";
       const blockedTypes = new Set(definition.non_compliance?.blocked_file_types || []);
       form.querySelectorAll("input[name='blocked_file_type']").forEach((input) => {
         input.checked = blockedTypes.has(input.value);
@@ -5498,6 +5549,7 @@
       const policy = {
         policy_id: policyId,
         display_name: displayName,
+        protection_filter: form.protection_filter.value,
         malicious_verdict: {
           action: maliciousAction,
           tag_on_detect: maliciousAction === "detect_only",
@@ -5538,6 +5590,8 @@
 
     function syncDefaultPolicySummary() {
       const policy = currentDefaultPolicy();
+      const quarantine = document.getElementById("default-policy-form").quarantine_folder_path.value.trim() || "di-quarantine";
+      document.getElementById("profile-quarantine-exclusion").textContent = `Always excluded: ${quarantine}/ and its contents, before all include rules.`;
       const summary = `malicious ${policyActionLabel(policy.verdict_actions.malicious)}, non-compliant ${policyActionLabel(policy.verdict_actions.non_compliant)}, not scanned ${policyActionLabel(policy.verdict_actions.not_scanned)}`;
       const label = state.policyEditorMode === "create"
         ? `${policy.display_name || "New policy"}: ${summary}`
@@ -5805,6 +5859,7 @@
     }
 
     function reloadProtectedAssetsFromFilters({ debounce = false } = {}) {
+      cancelProtectedAssetsRequest();
       updateProtectedFilterIndicators();
       clearBulkSelection();
       resetProtectedPagination();
@@ -5860,8 +5915,20 @@
     }
 
     let protectedAssetsRequest = 0;
+    let protectedAssetsAbortController = null;
+    function cancelProtectedAssetsRequest() {
+      protectedAssetsRequest += 1;
+      protectedAssetsAbortController?.abort();
+      protectedAssetsAbortController = null;
+      stopRefreshCountdown("refresh-protected-assets", protectedAssetsPollTimer);
+      protectedAssetsPollTimer = null;
+    }
+
     async function loadProtectedAssetsData() {
       const request = ++protectedAssetsRequest;
+      protectedAssetsAbortController?.abort();
+      const controller = new AbortController();
+      protectedAssetsAbortController = controller;
       const params = new URLSearchParams();
       const integrationIds = state.protectedIntegrationFilters;
       const filters = protectedFilterValues();
@@ -5882,10 +5949,31 @@
       }
       let payload;
       try {
-        payload = await fetchJson(`${endpoints.protectedAssets}?${params.toString()}`);
+        const collected = [];
+        const seenCursors = new Set();
+        const deadline = Date.now() + 8000;
+        // Discovery batches are bounded by provider work, not table row count.
+        // Follow their cursors to fill a visible page without dropping assets.
+        for (let batch = 0; batch < 8; batch += 1) {
+          const cursorKey = params.get("cursors");
+          if (seenCursors.has(cursorKey)) break;
+          seenCursors.add(cursorKey);
+          params.set("limit", String(state.protectedPageLimit - collected.length));
+          payload = await fetchJson(`${endpoints.protectedAssets}?${params.toString()}`, {
+            signal: controller.signal, timeoutMs: Math.min(5000, Math.max(1, deadline - Date.now())),
+          });
+          if (request !== protectedAssetsRequest) return;
+          collected.push(...(payload.assets || []));
+          const next = payload.next_cursors || {};
+          if (collected.length >= state.protectedPageLimit || !Object.values(next).some((value) => value !== null) || Date.now() >= deadline) break;
+          params.set("cursors", JSON.stringify(next));
+        }
+        payload.assets = collected;
       } catch (error) {
         if (request === protectedAssetsRequest) throw error;
         return;
+      } finally {
+        if (protectedAssetsAbortController === controller) protectedAssetsAbortController = null;
       }
       if (request !== protectedAssetsRequest) return;
       state.protectedAssets = payload.assets || [];
@@ -5904,7 +5992,10 @@
 
     function showProtectedAssetsError(error) {
       state.protectedAssetsLoaded = false;
-      document.getElementById("protected-assets-error").textContent = "Assets could not be refreshed. Retrying automatically. " + error.message;
+      const connectionError = error.name === "TimeoutError" || error instanceof TypeError;
+      document.getElementById("protected-assets-error").textContent = connectionError
+        ? "Cannot reach DSX-Connect. Check your network or VPN connection. Showing previously loaded results; retrying automatically."
+        : "Assets could not be refreshed. Showing previously loaded results; retrying automatically. " + error.message;
       if (!document.querySelector("#protected-assets-table .header-label-row")) renderProtectedAssets();
       updateProtectedAssetsPolling();
     }
@@ -6216,8 +6307,18 @@
       setPolicyEditorOpen(false);
     }
 
-    function savePolicyEditor() {
+    async function savePolicyEditor() {
       const form = document.getElementById("default-policy-form");
+      const button = document.getElementById("policy-editor-save");
+      button.disabled = true;
+      try {
+        await fetchJson("/api/v1/ui/policies/validate", {method: "POST", body: JSON.stringify({definition: currentDefaultPolicy()})});
+      } catch (error) {
+        setStatus("default-policy-status", error.message, true);
+        return;
+      } finally {
+        button.disabled = false;
+      }
       if (state.policyEditorMode === "create") {
         const name = form.policy_name.value.trim();
         if (!name) {
@@ -6734,6 +6835,10 @@
           button.setAttribute("aria-label", originalLabel);
         }, 1200);
       }
+    });
+    document.getElementById("protected-page-size").addEventListener("change", (event) => {
+      state.protectedPageLimit = Number(event.target.value) === 30 ? 30 : 15;
+      reloadProtectedAssetsFromFilters();
     });
     document.getElementById("protected-page-prev").addEventListener("click", () => {
       loadPreviousProtectedAssetsPage().catch(showProtectedAssetsError);

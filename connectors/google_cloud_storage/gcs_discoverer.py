@@ -7,8 +7,8 @@ from shared.object_storage import ObjectInfo, ObjectRef, ObjectScope
 
 
 class GCSDiscoverer:
-    def __init__(self, client: GCSClient | None = None) -> None:
-        self.client = client or GCSClient()
+    def __init__(self, client: GCSClient) -> None:
+        self.client = client
 
     def validate(self, *, bucket: str | None = None) -> None:
         self.client.ensure_ready(bucket=bucket)

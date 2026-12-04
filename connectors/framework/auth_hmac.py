@@ -1,9 +1,10 @@
 from typing import Optional
-from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 from pydantic_settings import BaseSettings
-from shared.auth.hmac import verify_hmac, make_hmac_header
+from shared.auth.hmac import verify_hmac
+from shared.auth.http import HmacAuthenticator
+from shared.auth.secrets import SecretSource
 
 
 class ConnectorAuthSettings(BaseSettings):
@@ -75,9 +76,8 @@ def build_outbound_auth_header(method: str, url: str, body: bytes | None) -> str
 
     Returns None when credentials are unavailable (e.g., local docker-compose).
     """
-    kid, secret = get_runtime_hmac_credentials()
-    if not kid or not secret:
-        return None
-    parts = urlsplit(url)
-    path_q = parts.path + (f"?{parts.query}" if parts.query else "")
-    return make_hmac_header(kid, secret, method.upper(), path_q, body)
+    authenticator = HmacAuthenticator(
+        SecretSource(lambda: get_runtime_hmac_credentials()[0]),
+        SecretSource(lambda: get_runtime_hmac_credentials()[1]), optional=True,
+    )
+    return authenticator.headers_sync(method, url, body).get("Authorization")

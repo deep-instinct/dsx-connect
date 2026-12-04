@@ -1,5 +1,7 @@
 # Azure Blob Storage Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 Deploy `azure-blob-storage-connector-chart` to discover containers and read blob content through DSX-Connect 2. The current chart uses a Kubernetes Secret containing an Azure Storage connection string. This guide covers the chart in this repository; it does not assume a managed-identity deployment path.
 
 ## Prerequisites
@@ -122,3 +124,7 @@ helm uninstall azure-blob -n dsx-connect
 ```
 
 Registration history can remain after the workload stops. Cancel active scans separately when needed; uninstalling is not a scan cancellation request.
+
+## Deployment discovery filters
+
+Rules match container names and configured `container/prefix` assets within this account. Do not add the storage account name. Blob-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

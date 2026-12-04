@@ -55,3 +55,9 @@ The full control-plane suite passes (471 passed, 35 optional tests skipped). Bro
 - Validate with large SharePoint files, including movies, and verify that scan load leaves DSXA health requests responsive.
 
 Incident context: DSXA stopped responding during streamed uploads and logged incomplete chunked request bodies. It recovered after scan consumers were paused and DSXA restarted. Large files are a suspected trigger; a specific file has not been confirmed. Lab scan consumers are currently scaled to zero; their per-pod batch concurrency was reduced from six to one during diagnosis. Restore an appropriate replica count only after reviewing upload handling. The API was not restarted for this incident.
+
+## Monitoring toggle and compact pagination
+
+The protected-assets Monitoring column now provides an accessible On/Off switch for enabled protected scopes. It patches only scope mode (`monitor` or `full_scan`), preserves policy/protection/schedules, and restores the displayed state on save failure. Connector-side monitoring must also be enabled; the switch does not claim runtime delivery health. Scope-owned controls remain transitional until profile-owned monitoring is implemented. Compact pagination and this toggle are included in the targeted lab HTML update after a read-only check found no active scan preparation. Scan consumers remain paused independently.
+
+Focused JavaScript tests cover enabling/disabling, all displayed rows sharing a scope, failed-save rollback, and request timeouts.

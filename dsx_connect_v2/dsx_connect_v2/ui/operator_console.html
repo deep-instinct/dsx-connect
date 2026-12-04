@@ -4485,8 +4485,15 @@
               <option value="">All</option><option value="on">Configured</option><option value="off">Not configured</option>
             </select>
           </div>`,
-          render: (asset) => asset.monitoring_configured
-            ? '<span title="Monitoring mode is configured on this scope">Configured</span>' : "—",
+          render: (asset) => asset.matching_scope_id
+            ? `<label style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap" title="Monitor future changes. Connector monitoring must also be enabled; existing files require a full scan.">
+                <input type="checkbox" role="switch" data-action="toggle-scope-monitoring"
+                  data-scope="${escapeHtml(asset.matching_scope_id)}"
+                  aria-label="Monitoring for ${escapeHtml(asset.display_name || asset.selector)}"
+                  ${asset.monitoring_configured ? "checked" : ""}
+                  ${asset.coverage_state !== "protected" ? "disabled" : ""}>
+                <span>${asset.monitoring_configured ? "On" : "Off"}</span></label>`
+            : '<span class="muted">protect first</span>',
         },
         { key: "type", label: "Type", render: (asset) => escapeHtml(asset.asset_type) },
         {
@@ -6733,6 +6740,25 @@
       renderProtectedAssets();
     }
 
+    async function setScopeMonitoring(input) {
+      const previous = !input.checked;
+      input.disabled = true;
+      try {
+        const scope = await fetchJson(`/api/v1/ui/scopes/${encodeURIComponent(input.dataset.scope)}`, {
+          method: "PATCH", timeoutMs: 5000,
+          body: JSON.stringify({mode: input.checked ? "monitor" : "full_scan"}),
+        });
+        state.protectedAssets = state.protectedAssets.map((asset) => asset.matching_scope_id === scope.scope_id
+          ? {...asset, monitoring_configured: scope.enabled && scope.mode === "monitor"} : asset);
+      } catch (error) {
+        input.checked = previous;
+        alert(`Monitoring update failed: ${error.message}. Refresh to verify the saved setting.`);
+      } finally {
+        input.disabled = false;
+        renderProtectedAssets();
+      }
+    }
+
     async function scanScope(scopeId, issueKeys = []) {
       if (state.scopeScanSubmissions[scopeId]?.preparing) return;
       const requestId = window.crypto?.randomUUID?.() || `scan-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -7126,6 +7152,11 @@
       }
     });
     document.getElementById("protected-assets-body").addEventListener("change", async (event) => {
+      const monitoring = event.target.closest("[data-action='toggle-scope-monitoring']");
+      if (monitoring) {
+        await setScopeMonitoring(monitoring);
+        return;
+      }
       const protectedEntityInput = event.target.closest("[data-action='set-scope-protected-entity']");
       if (protectedEntityInput) {
         saveScopeProtectedEntity(protectedEntityInput).catch((error) => {

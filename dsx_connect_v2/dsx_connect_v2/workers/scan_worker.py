@@ -941,12 +941,16 @@ async def execute_scan_via_dsxa(request: ScanItemRequested, reader: Reader) -> S
         read_started = time.perf_counter()
         read_result = await reader.acquire(request)
         read_elapsed_ms = (time.perf_counter() - read_started) * 1000.0
-        if max_file_size and read_result.content_length is not None and read_result.content_length > max_file_size:
+        content_length = read_result.content_length
+        if getattr(read_result, "local_path", None) is not None:
+            local_size = Path(read_result.local_path).stat().st_size
+            content_length = max(content_length or 0, local_size)
+        if max_file_size and content_length is not None and content_length > max_file_size:
             raise TerminalScanError(
                 "content_too_large",
                 "scan skipped because content size exceeds scanner limit",
                 details={
-                    "sizeInBytes": read_result.content_length,
+                    "sizeInBytes": content_length,
                     "maxFileSizeBytes": max_file_size,
                     "enforcement": "read_result",
                 },

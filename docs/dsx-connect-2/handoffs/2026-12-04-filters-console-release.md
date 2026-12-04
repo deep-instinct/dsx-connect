@@ -61,3 +61,9 @@ Incident context: DSXA stopped responding during streamed uploads and logged inc
 The protected-assets Monitoring column now provides an accessible On/Off switch for enabled protected scopes. It patches only scope mode (`monitor` or `full_scan`), preserves policy/protection/schedules, and restores the displayed state on save failure. Connector-side monitoring must also be enabled; the switch does not claim runtime delivery health. Scope-owned controls remain transitional until profile-owned monitoring is implemented. Compact pagination and this toggle are included in the targeted lab HTML update after a read-only check found no active scan preparation. Scan consumers remain paused independently.
 
 Focused JavaScript tests cover enabling/disabling, all displayed rows sharing a scope, failed-save rollback, and request timeouts.
+
+## Resource boundaries after VM recovery
+
+Applied lab requests/limits: DSXA 1 CPU/2Gi requested, 4 CPU/8Gi limited; scan worker 250m/256Mi requested, 1 CPU/1Gi limited. DSXA rolled out healthy; scan replicas remain zero. The lab values retain one upload per scan pod. Worker Helm templates now render per-role resources, with scan defaults in the chart. A repeatable strategic merge patch records the separate DSXA limits. The Deployment guide covers resource budgeting, concurrency, size policy, and disk capacity before enabling scans.
+
+Existing size-hint and acquired-length rejection is retained. Source adds a local-file stat check so absent/understated reader lengths do not bypass the size guard. This code improvement is not in the running image yet and needs a rebuilt worker deployment. Unknown-length remote streams still need a bounded-stream safeguard. Validation: 68 worker tests passed; Helm lint/render and MkDocs build passed (existing docs warnings).

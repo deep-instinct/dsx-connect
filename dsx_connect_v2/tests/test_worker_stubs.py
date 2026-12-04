@@ -2355,7 +2355,9 @@ def test_execute_scan_via_dsxa_preserves_non_owned_reader_artifact(monkeypatch, 
     assert artifact.exists()
 
 
-def test_execute_scan_via_dsxa_maps_auth_error_terminal(monkeypatch) -> None:
+def test_execute_scan_via_dsxa_maps_auth_error_terminal(monkeypatch, tmp_path) -> None:
+    artifact = tmp_path / "sample.txt"
+    artifact.write_bytes(b"x" * 128)
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.base_url", "http://scanner.local")
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.dsxa_auth_token", "token")
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.timeout_seconds", 30.0)
@@ -2390,7 +2392,7 @@ def test_execute_scan_via_dsxa_maps_auth_error_terminal(monkeypatch) -> None:
 
     class FakeReader:
         async def acquire(self, _request):
-            return SimpleNamespace(local_path=Path("/tmp/sample.txt"), content_length=128, details={"reader": "local_path"})
+            return SimpleNamespace(local_path=artifact, content_length=128, details={"reader": "local_path"})
 
     with pytest.raises(TerminalScanError) as exc:
         asyncio.run(execute_scan_via_dsxa(request, FakeReader()))
@@ -2398,7 +2400,9 @@ def test_execute_scan_via_dsxa_maps_auth_error_terminal(monkeypatch) -> None:
     assert exc.value.code == "scanner_auth_failed"
 
 
-def test_execute_scan_via_dsxa_maps_transport_error_retryable(monkeypatch) -> None:
+def test_execute_scan_via_dsxa_maps_transport_error_retryable(monkeypatch, tmp_path) -> None:
+    artifact = tmp_path / "sample.txt"
+    artifact.write_bytes(b"x" * 128)
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.base_url", "http://scanner.local")
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.dsxa_auth_token", "token")
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.timeout_seconds", 30.0)
@@ -2433,7 +2437,7 @@ def test_execute_scan_via_dsxa_maps_transport_error_retryable(monkeypatch) -> No
 
     class FakeReader:
         async def acquire(self, _request):
-            return SimpleNamespace(local_path=Path("/tmp/sample.txt"), content_length=128, details={"reader": "local_path"})
+            return SimpleNamespace(local_path=artifact, content_length=128, details={"reader": "local_path"})
 
     with pytest.raises(RuntimeError) as exc:
         asyncio.run(execute_scan_via_dsxa(request, FakeReader()))
@@ -2462,7 +2466,8 @@ def test_execute_scan_via_dsxa_skips_oversize_by_size_hint(monkeypatch) -> None:
     assert exc.value.details["enforcement"] == "size_hint"
 
 
-def test_execute_scan_via_dsxa_skips_oversize_after_read(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("reported_length", [None, 10, 101])
+def test_execute_scan_via_dsxa_skips_oversize_after_read(monkeypatch, tmp_path, reported_length) -> None:
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.base_url", "http://scanner.local")
     monkeypatch.setattr("dsx_connect_v2.workers.scan_worker.settings.scanner.max_file_size_bytes", 100)
     artifact = tmp_path / "owned-oversize.bin"
@@ -2476,7 +2481,7 @@ def test_execute_scan_via_dsxa_skips_oversize_after_read(monkeypatch, tmp_path) 
 
     class FakeReader:
         async def acquire(self, _request):
-            return SimpleNamespace(local_path=artifact, content_length=101, cleanup_local_path=True, details={"reader": "connector_proxy"})
+            return SimpleNamespace(local_path=artifact, content_length=reported_length, cleanup_local_path=True, details={"reader": "connector_proxy"})
 
     with pytest.raises(TerminalScanError) as exc:
         asyncio.run(execute_scan_via_dsxa(request, FakeReader()))

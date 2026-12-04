@@ -61,6 +61,9 @@ workers:
       - "1000"
   scan:
     enabled: true
+    resources:
+      requests: {cpu: "250m", memory: "256Mi"}
+      limits: {cpu: "1", memory: "1Gi"}
     replicaCount: 1
     args:
       - "--prefetch-count"
@@ -74,7 +77,7 @@ workers:
       - "--scan-batch-window-wait-seconds"
       - "0.5"
       - "--scan-batch-concurrency"
-      - "6"
+      - "1"
       - "--scan-batch-ack-mode"
       - "scanned"
       - "--scan-batch-trust-items"

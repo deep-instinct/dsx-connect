@@ -177,6 +177,14 @@ workers:
 
   scan:
     enabled: false
+    # Size for concurrent readers, SDK buffers, and temporary files; tune for your workload.
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "256Mi"
+      limits:
+        cpu: "1"
+        memory: "1Gi"
     # Number of scan worker pods.
     replicaCount: 1
     command: ["python", "-m", "dsx_connect_v2.workers.scan_worker"]

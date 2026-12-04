@@ -73,4 +73,4 @@ Protection state, Schedule, and Monitoring table filters share the same checkbox
 
 ### Actions for selected assets
 
-Select asset rows to open **Actions**: **Start Scans**, **Stop Scans**, **Enable Monitoring**, or **Disable Monitoring**. Scan start/stop retain their review and cancellation behavior. Monitoring changes apply once per selected enabled protection scope; unprotected/disabled assets and scopes already in the requested mode are skipped. The result reports saved scopes, skipped assets, and individual failures. Enabling monitoring still requires connector-side monitoring; disabling it does not cancel queued scans or remove protection.
+Select asset rows to open **Actions**, grouped as **Scans: Start | Stop** and **Monitoring: Enable | Disable**. Scan start/stop retain their review and cancellation behavior. Monitoring changes apply once per selected enabled protection scope; unprotected/disabled assets and scopes already in the requested mode are skipped. The result reports saved scopes, skipped assets, and individual failures. Enabling monitoring still requires connector-side monitoring; disabling it does not cancel queued scans or remove protection.

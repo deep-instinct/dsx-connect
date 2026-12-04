@@ -570,6 +570,7 @@ class UIAssetsConnectorsResponse(BaseModel):
 
 
 class UIScopeScanRequest(BaseModel):
+    client_request_id: str | None = Field(default=None, max_length=64)
     issue_keys: list[str] = Field(default_factory=list, max_length=50)
 
     @field_validator("issue_keys")
@@ -1227,6 +1228,8 @@ def _fetch_connector_object_listing(
     scope: str,
     max_items: int,
     accept=None,
+    on_page=None,
+    should_stop=None,
 ) -> tuple[list[dict[str, Any]], bool, int]:
     objects: list[dict[str, Any]] = []
     cursor: str | None = None
@@ -1234,6 +1237,8 @@ def _fetch_connector_object_listing(
     supported = False
     seen_cursors = set()
     while len(objects) < max_items:
+        if should_stop and should_stop():
+            raise HTTPException(409, "scan_preparation_cancelled")
         if cursor in seen_cursors:
             raise HTTPException(502, "connector_cursor_did_not_advance")
         seen_cursors.add(cursor)
@@ -1260,6 +1265,8 @@ def _fetch_connector_object_listing(
                     objects.append(raw)
                     if len(objects) >= max_items:
                         break
+        if on_page:
+            on_page(pages, len(objects))
         cursor = payload.get("next_cursor") or payload.get("nextCursor")
         if not cursor:
             break
@@ -2853,6 +2860,56 @@ def save_scan_schedule(
     return _scan_schedule_store(job_service).save(scope_id, payload)
 
 
+def _find_prepared_scan_job(scope, request_id, job_service):
+    for job in job_service.list_jobs(integration_id=scope.integration_id, limit=1000):
+        if job.scope_id == scope.scope_id and job.payload.get("startRequestId") == request_id:
+            return {"request_id": request_id, "scope_id": scope.scope_id, "state": "accepted",
+                    "job_id": job.job_id, "job_state": job.state}
+    return None
+
+
+@router.post("/scopes/{scope_id}/scan-start", status_code=202)
+async def start_scope_scan_preparation(scope_id: str, payload: UIScopeScanRequest,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service)):
+    import uuid
+    from dsx_connect_v2.api.scan_preparations import preparations
+    scope = control_plane.get_scope_or_404(scope_id)
+    if not scope.enabled:
+        raise HTTPException(409, "Scope protection is disabled")
+    request_id = payload.client_request_id or str(uuid.uuid4())
+    existing = _find_prepared_scan_job(scope, request_id, job_service)
+    if existing:
+        return existing
+    payload = payload.model_copy(update={"client_request_id": request_id})
+    async def run(progress, cancelled, before_submit):
+        return await submit_scope_scan(scope_id, payload, control_plane, job_service,
+            on_page=progress, should_stop=cancelled, before_submit=before_submit)
+    return preparations.start(scope_id, request_id, run)
+
+
+@router.get("/scopes/{scope_id}/scan-start/{request_id}")
+def get_scope_scan_preparation(scope_id: str, request_id: str,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service)):
+    from dsx_connect_v2.api.scan_preparations import preparations
+    scope = control_plane.get_scope_or_404(scope_id)
+    current = preparations.snapshot(scope_id, request_id)
+    if current and current["state"] in {"preparing", "submitting", "accepted"}:
+        return current
+    existing = _find_prepared_scan_job(scope, request_id, job_service)
+    return existing or current or {"request_id": request_id, "scope_id": scope_id, "state": "interrupted",
+        "message": "Scan preparation was interrupted or did not reach the server. No matching scan job was found; it has not been retried."}
+
+
+@router.post("/scopes/{scope_id}/scan-start/{request_id}/cancel")
+def cancel_scope_scan_preparation(scope_id: str, request_id: str,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    from dsx_connect_v2.api.scan_preparations import preparations
+    control_plane.get_scope_or_404(scope_id)
+    return preparations.cancel(scope_id, request_id)
+
+
 @router.post("/scopes/{scope_id}/scan", response_model=BatchJobRecord)
 async def scan_scope_selector(
     scope_id: str,
@@ -2870,6 +2927,9 @@ async def submit_scope_scan(
     job_service: JobService,
     *,
     idempotency_key: str | None = None,
+    on_page=None,
+    should_stop=None,
+    before_submit=None,
 ) -> BatchJobRecord:
     with job_service.repo.scope_scan_guard(scope_id):
         scope = control_plane.get_scope_or_404(scope_id)
@@ -2891,6 +2951,7 @@ async def submit_scope_scan(
             connector_name,
             scope=listing_scope,
             max_items=request.limit,
+            **({"on_page": on_page, "should_stop": should_stop} if on_page is not None else {}),
             accept=accept,
         )
         if selection.has_rules and not listing_supported:
@@ -2938,6 +2999,8 @@ async def submit_scope_scan(
                 payload_item["path"] = object_identity
             items.append({"object_identity": object_identity, "payload": payload_item})
         enumeration_mode = "connector_object_listing" if listing_supported else "connector_preview" if preview_items else "selector_only"
+        if before_submit:
+            before_submit()
         return await job_service.submit_batch_job(
             BatchJobSubmitRequest(
                 job_type="scan.batch",
@@ -2948,6 +3011,7 @@ async def submit_scope_scan(
                     "source": "scheduled_scope_scan" if idempotency_key else "ui_scope_scan",
                     **({"deferPublish": True} if request.payload.get("deferPublish") is True else {}),
                     "scopeSelector": scope.resource_selector,
+                    "startRequestId": request.client_request_id,
                     "enumerationMode": enumeration_mode,
                     "itemCount": len(items),
                     "enumerationLimit": request.limit,

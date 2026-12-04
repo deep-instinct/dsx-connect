@@ -37,3 +37,11 @@ Regression tests hold each of the three connector operations open while verifyin
 The lab fix uses the exact running `ui.py` route module with only these I/O changes, stored as the `ui.py` key in ConfigMap `dsx-connect-discovery-cadence-20261130`. The API deployment mounts it at `/app/dsx_connect_v2/dsx_connect_v2/api/routes/ui.py` through its existing `discovery-cadence-source` volume. This intentionally does not deploy the newer profile-filter backend. Remove/reconcile that route-module hotfix mount when moving to a complete rebuilt image containing the source changes, so it does not override newer routes.
 
 No real full scan was launched to validate the fix. The API/service rollout and read-only health/discovery requests verify availability; the stalled-I/O behavior is covered by isolated tests.
+
+## Scan preparation follow-up
+
+After API responsiveness was restored, the SharePoint start request still spent more than twelve minutes enumerating metadata without creating a job. The browser's “Starting scan…” indicator had no progress or cancellation. The individual-scope console flow now uses a 202 preparation handle, page/file progress, an explicit preparation cancellation endpoint, and a persisted start-request/job correlation. It does not automatically retry interrupted starts. The existing full-scan job submission and scheduled/bulk entry points remain compatible.
+
+The lab overlay includes the narrowly patched running route module, updated console functions, and the new `api/scan_preparations.py` module in the same ConfigMap. The rollout interrupted the old metadata-only request; a read-only check before rollout found no SharePoint jobs. No replacement real scan was submitted by the agent. Source profile-filter changes remain outside this targeted deployment.
+
+The full control-plane suite passes (471 passed, 35 optional tests skipped). Browser testing used an in-memory synthetic scope to verify advancing progress and cancellation without creating a real scan job. Preparation is process-local and currently requires a single API process/replica; moving it to durable coordinated worker execution remains future work. On a full rebuilt-image upgrade, reconcile/remove both Python hotfix mounts to avoid overriding newer application code.

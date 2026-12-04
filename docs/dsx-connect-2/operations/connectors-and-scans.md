@@ -35,6 +35,10 @@ Discovery makes content locations visible. It does not automatically protect the
 
 Use the play button on a protected asset to scan its scope. To scan multiple assets, select their rows and choose **Actions → Start Scans** above the table. The confirmation shows how many scans can start and how many selections will be skipped. Full scans can use significant storage, network, and scanner resources.
 
+For an individual scope scan, the console now starts preparation asynchronously. The row shows **Preparing scan…** with eligible-file and provider-page counts while repository enumeration runs. **Cancel scan preparation** stops metadata enumeration before job submission; the current provider page may finish first. Once submission begins, cancellation moves to the normal scan-job controls.
+
+Preparation status is currently held by the single API process, rather than a durable worker queue. An API restart interrupts unfinished preparation. The console reports that interruption and does not automatically retry. Once a job exists, its ID is persisted against the start request so a lost response can be reconciled without submitting a duplicate. Run this preparation UI with a single API process/replica until shared preparation coordination is implemented. Bulk/scheduled scan entry points retain their existing flow.
+
 The console submits up to **10,000 objects per scan request**. For larger repositories, review the job's enumeration and item outcomes to determine how much was scanned. The asset table refreshes when submission finishes.
 
 ## View results and cancel

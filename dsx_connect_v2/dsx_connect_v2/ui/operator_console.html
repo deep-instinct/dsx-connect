@@ -6591,8 +6591,10 @@
       const submission = state.scopeScanSubmissions[scopeId];
       const schedule = renderScanScheduleButton(asset);
       const last = submission || asset.last_scan;
-      if (submission?.starting) {
-        return `<span class="scope-scan-buttons"><button type="button" class="scan-action" disabled aria-busy="true">Starting scan…</button>${schedule}</span>`;
+      if (submission?.preparing || submission?.starting) {
+        const label = submission.cancel_requested ? "Cancelling preparation…" : submission.state === "submitting" ? "Submitting scan…" : "Preparing scan…";
+        const progress = `${Number(submission.objects || 0).toLocaleString()} files · ${Number(submission.pages || 0).toLocaleString()} pages`;
+        return `<div class="scope-scan-actions"><span class="pill scan-status" role="status">${label}<br>${progress}${submission.connection_problem ? "<br>Connection unavailable; checking status…" : ""}</span><button type="button" class="icon-button cancel-scan-action" data-action="cancel-scan-preparation" data-scope="${escapeHtml(scopeId)}" aria-label="Cancel scan preparation" title="Stop enumeration before scan submission" ${submission.starting || submission.cancel_requested || submission.state === "submitting" ? "disabled" : ""}>${iconSvg("x")}</button>${schedule}</div>`;
       }
       const active = last && !["completed", "failed", "cancelled"].includes(last.state);
       const view = last?.job_id ? `<button type="button" class="icon-button view-scan-action" data-action="view-scope-scan" data-scope="${escapeHtml(scopeId)}" data-job="${escapeHtml(last.job_id)}" aria-label="View scan results" title="View scan results">${iconSvg("eye")}</button>` : "";
@@ -6602,7 +6604,7 @@
           <span class="scope-scan-buttons"><button type="button" class="icon-button cancel-scan-action" data-action="cancel-scope-scan" data-scope="${escapeHtml(scopeId)}" data-job="${escapeHtml(last.job_id)}" aria-label="Cancel Full Scan" title="Stop future scan work. Files already being processed may finish." ${submission?.cancelling ? 'disabled aria-busy="true"' : ""}>${iconSvg("x")}</button>${view}${schedule}</span>
         </div>`;
       }
-      const status = last?.job_id && last.state !== "completed" ? `<span class="pill scan-status" role="status">${last.state === "failed" ? "Scan failed" : "Scan cancelled"}</span>` : "";
+      const status = submission?.preparation_message ? `<span class="pill scan-status" role="status">${escapeHtml(submission.preparation_message)}</span>` : last?.job_id && last.state !== "completed" ? `<span class="pill scan-status" role="status">${last.state === "failed" ? "Scan failed" : "Scan cancelled"}</span>` : "";
       return `<div class="scope-scan-actions">${status}<span class="scope-scan-buttons"><button class="icon-button scan-action" type="button" data-action="scan-asset-scope" data-target="${escapeHtml(asset.display_name || asset.selector)}" data-scope="${escapeHtml(scopeId)}" aria-label="Start Full Scan" title="Start Full Scan — review scope and resource impact">${iconSvg("play")}</button>${view}${schedule}</span></div>`;
     }
 
@@ -6663,19 +6665,61 @@
       });
     }
 
+    function watchScanPreparation(scopeId, submission) {
+      const check = async () => {
+        if (state.scopeScanSubmissions[scopeId] !== submission || !submission.preparing) return;
+        try {
+          const status = await fetchJson(`/api/v1/ui/scopes/${encodeURIComponent(scopeId)}/scan-start/${encodeURIComponent(submission.request_id)}`, {timeoutMs: 5000});
+          if (state.scopeScanSubmissions[scopeId] !== submission) return;
+          submission.connection_problem = false;
+          if (status.state === "accepted") {
+            state.scopeScanSubmissions[scopeId] = {job_id: status.job_id, state: status.job_state};
+          } else if (["failed", "cancelled", "interrupted"].includes(status.state)) {
+            state.scopeScanSubmissions[scopeId] = {state: status.state === "cancelled" ? "cancelled" : "failed", preparation_message: status.message || "Scan preparation stopped."};
+          } else {
+            Object.assign(submission, status, {starting: false});
+          }
+        } catch (error) {
+          submission.connection_problem = true;
+        } finally {
+          renderProtectedAssets();
+          updateProtectedAssetsPolling();
+        }
+        if (state.scopeScanSubmissions[scopeId] === submission && submission.preparing) setTimeout(check, 2000);
+      };
+      setTimeout(check, 1000);
+    }
+
+    async function cancelScanPreparation(scopeId) {
+      const submission = state.scopeScanSubmissions[scopeId];
+      if (!submission?.preparing || submission.cancel_requested) return;
+      const status = await fetchJson(`/api/v1/ui/scopes/${encodeURIComponent(scopeId)}/scan-start/${encodeURIComponent(submission.request_id)}/cancel`, {method: "POST", timeoutMs: 5000});
+      if (state.scopeScanSubmissions[scopeId] === submission) Object.assign(submission, status);
+      renderProtectedAssets();
+    }
+
     async function scanScope(scopeId, issueKeys = []) {
-      if (state.scopeScanSubmissions[scopeId]?.starting) return;
-      state.scopeScanSubmissions[scopeId] = { starting: true };
+      if (state.scopeScanSubmissions[scopeId]?.preparing) return;
+      const requestId = window.crypto?.randomUUID?.() || `scan-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const submission = {starting: true, preparing: true, request_id: requestId, state: "preparing", pages: 0, objects: 0};
+      state.scopeScanSubmissions[scopeId] = submission;
       renderProtectedAssets();
       try {
-        const batch = await fetchJson(`/api/v1/ui/scopes/${encodeURIComponent(scopeId)}/scan`, {
-          method: "POST",
-          body: JSON.stringify({ reader_strategy: "proxy", limit: 10000, issue_keys: issueKeys }),
+        const status = await fetchJson(`/api/v1/ui/scopes/${encodeURIComponent(scopeId)}/scan-start`, {
+          method: "POST", timeoutMs: 5000,
+          body: JSON.stringify({reader_strategy: "proxy", limit: 10000, issue_keys: issueKeys, client_request_id: requestId}),
         });
-        state.scopeScanSubmissions[scopeId] = {job_id: batch.job.job_id, state: batch.job.state};
+        Object.assign(submission, status, {starting: false});
+        watchScanPreparation(scopeId, submission);
       } catch (error) {
-        delete state.scopeScanSubmissions[scopeId];
-        throw error;
+        if (error.name === "TimeoutError" || error instanceof TypeError) {
+          submission.starting = false;
+          submission.connection_problem = true;
+          watchScanPreparation(scopeId, submission);
+        } else {
+          state.scopeScanSubmissions[scopeId] = {state: "failed", preparation_message: error.message};
+          throw error;
+        }
       } finally {
         renderProtectedAssets();
         updateProtectedAssetsPolling();
@@ -6949,6 +6993,11 @@
         } finally {
           scan.disabled = false;
         }
+        return;
+      }
+      const cancelPreparation = event.target.closest("[data-action='cancel-scan-preparation']");
+      if (cancelPreparation) {
+        cancelScanPreparation(cancelPreparation.dataset.scope).catch((error) => alert(error.message));
         return;
       }
       const cancelScan = event.target.closest("[data-action='cancel-scope-scan']");

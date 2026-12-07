@@ -12,8 +12,8 @@ extra:
 theme:
   name: material
   custom_dir: docs/overrides
-  logo: assets/dsx-connect-icon-white.svg
-  favicon: assets/dsx-connect-icon-blue.svg
+  logo: assets/icons/dsx-connect-icon-squircle.svg
+  favicon: assets/icons/dsx-connect-icon-squircle.svg
   features:
     - navigation.tabs
     - navigation.tabs.sticky

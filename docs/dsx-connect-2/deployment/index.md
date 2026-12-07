@@ -54,4 +54,4 @@ For ongoing coverage, configure a schedule or enable monitoring where supported.
 
 Validate backups and restore procedures, persistent storage, secrets management, TLS and access controls, log retention, and resource limits. Watch queue age, scan duration, disk space, and DSXA health while increasing load gradually. Connector and scanner capacity must grow with worker concurrency.
 
-Use the [Console Guide](../../console-guide/index.md) for day-to-day operation. Local builds and developer scripts are covered separately in [Development deployment](development.md).
+Use the Operator Console for day-to-day protection and scan operations. Local builds and developer scripts are covered separately in [Development deployment](development.md).

@@ -20,7 +20,7 @@ LEGACY = ROOT / 'dsx_connect_v1/app/static/images'
 
 def svg(paths, color='#deff5b', background=None):
     tile = f'<rect width="128" height="128" rx="24" fill="{background}"/>' if background else ''
-    transform = 'translate(8 17.625) scale(.875)' if background else 'translate(0 11)'
+    transform = 'translate(8 25.5) scale(.875)' if background else 'translate(0 20)'
     shapes = ''.join(f'<path d="{p}"/>' for p in paths)
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="DSX-Connect">{tile}<g fill="{color}" transform="{transform}">{shapes}</g></svg>\n'
 
@@ -61,7 +61,7 @@ def main():
         (DOCS/f'dsx-connect-icon{suffix}.svg').write_text(svg(paths, color))
     (DOCS/'dsx-connect-icon-darkbg.svg').write_text(tile)
     shapes = ''.join(f'<path d="{p}"/>' for p in paths)
-    (DOCS/'dsx-header-logo.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 64" role="img" aria-label="DSX-Connect"><g transform="translate(0 7) scale(.46875)" fill="#278ddd">{shapes}</g><text x="72" y="42" font-family="Segoe UI,Arial,sans-serif" font-size="32" fill="#278ddd" font-weight="500">DSX-Connect</text></svg>\n')
+    (DOCS/'dsx-header-logo.svg').write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 64" role="img" aria-label="DSX-Connect"><g transform="translate(0 11) scale(.46875)" fill="#278ddd">{shapes}</g><text x="72" y="42" font-family="Segoe UI,Arial,sans-serif" font-size="32" fill="#278ddd" font-weight="500">DSX-Connect</text></svg>\n')
     for name in ['dsx-connect-icon.svg', 'dsx-connect-icon-outline.svg']:
         (LEGACY/name).write_text(plain if 'outline' not in name else svg(paths, '#121c2b'))
     render(DOCS/'icons/dsx-connect-icon-squircle.svg', LEGACY/'dsx-connect-icon2.png', 128)

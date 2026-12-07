@@ -1,10 +1,12 @@
 # Google Cloud Storage Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 {% include-markdown "shared/connectors/google-cloud-storage/_intro.md" %}
 
 ---
 
-## Prerequisites
+## Prerequisites and access
 
 Before deploying the connector you must configure Google Cloud credentials and IAM.
 
@@ -31,30 +33,14 @@ Optional, for remediation actions:
 
 See [Google Cloud Credentials](../../../reference/google-cloud-credentials.md) for the JSON-key path.
 
----
+## Deployment
 
-## Full Scan and Monitoring Guidance
+```bash
+export NAMESPACE=dsx-connect
+export GCS_VERSION=2.0.12
+```
 
-Full scans establish baseline coverage across a bucket or prefix at a point in operational time.
-
-Because object storage remains active during scanning, full scans should be treated as best-effort enumeration of a live data set rather than immutable point-in-time snapshots.
-
-Continuous monitoring or event-driven protection maintains convergence by detecting:
-
-* newly created objects
-* modified objects
-* overwritten objects
-* post-scan changes
-
-Operationally:
-
-* full scans are recommended during lower repository activity when possible
-* monitoring should remain enabled for steady-state protection
-* protection coverage is achieved through the combination of baseline scanning and continuous monitoring
-
----
-
-## Minimal JSON-Key Deployment
+### Minimal JSON-Key Deployment
 
 The following steps install the connector with minimal configuration changes for DSX-Connect 2 registration and optional Pub/Sub monitoring.
 
@@ -66,29 +52,21 @@ The examples below use a secret named `gcp-sa` with a key named `service-account
 ```bash
 export NAMESPACE=dsx-connect
 
-kubectl create namespace "$NAMESPACE"
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
 kubectl create secret generic gcp-sa \
   --namespace "$NAMESPACE" \
   --from-file=service-account.json=/path/to/gcp-sa.json
 ```
 
-If the namespace may already exist, use an apply-style manifest:
-
-```bash
-kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
-```
-
-### Deploy
-
 === "Quick Install"
 
     Minimal install using Helm CLI overrides.
-    This example enables Pub/Sub monitoring; set `DSXCONNECTOR_MONITOR=false` if you are doing scan-only testing before Pub/Sub is ready.
+    This initial deployment leaves monitoring off. Configure and validate Pub/Sub separately after a successful manual scan.
 
     ```bash
     export NAMESPACE=dsx-connect
-    export GCS_VERSION=2.0.10
+    export GCS_VERSION=2.0.12
 
     helm upgrade --install gcs \
       oci://registry-1.docker.io/dsxconnect/google-cloud-storage-connector-chart \
@@ -102,7 +80,7 @@ kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -
       --set-string env.DSXCONNECTOR_INSTANCE_ID=gcs-local-1 \
       --set-string env.DSXCONNECTOR_PLATFORM=gcs \
       --set-string env.DSXCONNECTOR_PLATFORM_KEY=demo-project \
-      --set-string env.DSXCONNECTOR_MONITOR=true \
+      --set-string env.DSXCONNECTOR_MONITOR=false \
       --set-string env.GCS_PUBSUB_PROJECT_ID=example-gcs-project \
       --set-string env.GCS_PUBSUB_SUBSCRIPTION=gcs-events-dsx-connector \
       --set gcp.credentialsSecretName=gcp-sa
@@ -141,7 +119,7 @@ kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -
       DSXCONNECTOR_INSTANCE_ID: "gcs-local-1"
       DSXCONNECTOR_PLATFORM: "gcs"
       DSXCONNECTOR_PLATFORM_KEY: "demo-project"
-      DSXCONNECTOR_MONITOR: "true"
+      DSXCONNECTOR_MONITOR: "false"
       GCS_PUBSUB_PROJECT_ID: "example-gcs-project"
       GCS_PUBSUB_SUBSCRIPTION: "gcs-events-dsx-connector"
 
@@ -180,16 +158,14 @@ kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -
       -f gcs-connector-values.yaml
     ```
 
----
-
-## GKE WIF Deployment
+### GKE WIF Deployment
 
 For production GKE deployments, prefer Workload Identity Federation instead of a mounted service account JSON key.
 Complete the GCP setup in [Google Cloud WIF for GCS Connector on GKE](../../../reference/google-cloud-wif-gke.md), then deploy with the chart's WIF values example.
 
 ```bash
 export NAMESPACE=dsx-connect
-export GCS_VERSION=2.0.10
+export GCS_VERSION=2.0.12
 
 helm pull oci://registry-1.docker.io/dsxconnect/google-cloud-storage-connector-chart \
   --version "$GCS_VERSION" \
@@ -245,7 +221,13 @@ For OpenShift, k3s, or other non-GKE Kubernetes clusters, an existing Google IAM
 That flow mounts an external account credential configuration JSON into the pod and sets `GOOGLE_APPLICATION_CREDENTIALS` to that file.
 The connector runtime uses Google Application Default Credentials either way; the Kubernetes deployment decides how credentials are presented to the pod.
 
-## Asset Discovery Notes
+## Discovery and protection
+
+### Baseline coverage
+
+A full scan enumerates a live repository; it is not a point-in-time snapshot. Start with a small detect-only scan, inspect its completed results, then configure and validate the adapter's monitoring path. A discovery row or queued event alone does not prove content has been scanned.
+
+### Asset Discovery Notes
 
 `DSXCONNECTOR_GCS_ASSET_INVENTORY_SCOPE` controls broad bucket discovery through Cloud Asset Inventory.
 It works with either authentication model:
@@ -265,9 +247,7 @@ In the Operator Console, newly discovered buckets appear as unprotected until yo
 Use the coverage filter set to **All** or **Unprotected** to confirm discovery.
 The **Protected** coverage filter shows only buckets or prefixes that already have protection enabled.
 
----
-
-## Platform Identity and Repository Scope
+### Platform Identity and Repository Scope
 
 The GCS connector has two related but separate concepts:
 
@@ -281,32 +261,17 @@ It could also be a folder, organization, tenant, account label, lab name, or oth
 It is not automatically read from the service-account JSON and does not grant GCS access.
 Actual bucket access comes from the mounted Google Cloud credential and IAM permissions.
 
-## Key Settings
+### Operate protected assets
 
-| Key | Description |
-| --- | --- |
-| `env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE` | Must be `"true"` for DSX-Connect 2 registration. |
-| `env.DSXCONNECTOR_REGISTER_WITH_CORE` | Usually `"false"` for DSX-Connect 2-only deployments. |
-| `env.DSXCONNECTOR_DSX_CONNECT_V2_URL` | DSX-Connect 2 API URL. In-cluster default is `http://dsx-connect-api:8091`. |
-| `env.DSXCONNECTOR_INSTANCE_ID` | Stable identity for this running connector instance. Changing it creates a separate connector record. |
-| `env.DSXCONNECTOR_PLATFORM` | Connector adapter type. Use `"gcs"`. |
-| `env.DSXCONNECTOR_PLATFORM_KEY` | Stable operator-chosen key for the platform boundary shown and routed by DSX-Connect 2. It may match a GCP project, folder, org, tenant, or lab/account label, but it is not the credential source. |
-| `env.DSXCONNECTOR_ASSET` | Optional configured bucket or `bucket/prefix` fallback. In DSX-Connect 2, protected scopes usually provide the actual scan target. |
-| `env.DSXCONNECTOR_FILTER` | Optional rsync-style include/exclude list relative to `DSXCONNECTOR_ASSET` when the configured-asset path is used. |
-| `env.DSXCONNECTOR_GCS_ASSET_INVENTORY_SCOPE` | Optional Cloud Asset Inventory scope for broad bucket discovery, such as `projects/PROJECT_ID`, `folders/FOLDER_ID`, or `organizations/ORG_ID`. |
-| `serviceAccount.create` | Creates a Kubernetes service account for WIF deployments when `true`. |
-| `serviceAccount.annotations` | Kubernetes service account annotations, including `iam.gke.io/gcp-service-account` for GKE WIF. |
-| `gcp.credentialsSecretName` | Secret name containing `service-account.json`. Leave empty for WIF/ADC. |
+After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
 
-## Legacy and Fallback Settings
+### Deployment discovery filters
 
-`DSXCONNECTOR_ITEM_ACTION` and `DSXCONNECTOR_ITEM_ACTION_MOVE_METAINFO` are connector-level remediation defaults.
-They are the primary remediation controls for DSX-Connect 1.x/core flows.
+Rules match bucket names and configured `bucket/prefix` assets, without a `gs://` or project prefix. This applies to SDK and Cloud Asset Inventory discovery. Object-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.
 
-For DSX-Connect 2, protection profiles generate a requested action for each remediation event.
-The connector uses these env vars only as fallback defaults when no requested action is present.
+## Monitoring
 
-## Monitoring Settings
+### Monitoring Settings
 
 Monitoring enables event-driven protection when objects are created or modified in Google Cloud Storage.
 
@@ -318,6 +283,7 @@ Then configure the connector with the Pub/Sub settings from that setup:
 
 ```yaml
 env:
+  DSXCONNECTOR_ASSET: "example-bucket"
   DSXCONNECTOR_MONITOR: "true"
   GCS_PUBSUB_PROJECT_ID: "example-gcs-project"
   GCS_PUBSUB_SUBSCRIPTION: "gcs-events-dsx-connector"
@@ -331,21 +297,56 @@ Important distinctions:
 * The subscription must be attached to the same topic used by the bucket notifications.
 * In native Pub/Sub mode, the connector consumes the subscription directly using Google's client SDK. It does not use `/webhook/event`.
 
-### Which Buckets Are Monitored?
+### Which buckets are monitored?
 
-Google Cloud determines which buckets publish object events.
-Add bucket notifications in Google Cloud for each bucket that should emit events to the Pub/Sub topic.
+In the current source implementation, the Pub/Sub callback accepts events only for `DSXCONNECTOR_ASSET`'s bucket, with its optional prefix. Configure that bucket explicitly for monitoring even if discovery lists additional buckets:
 
-DSX-Connect 2 determines whether those events result in protection work.
-A connector may receive events for any bucket wired to the subscription, but scanning/remediation should only be queued for buckets with protection enabled in DSX-Connect 2.
+```yaml
+env:
+  DSXCONNECTOR_ASSET: "example-bucket"
+  DSXCONNECTOR_MONITOR: "true"
+  GCS_PUBSUB_PROJECT_ID: "example-project"
+  GCS_PUBSUB_SUBSCRIPTION: "gcs-events-dsx-connector"
+```
 
-In short:
+Use a separate connector deployment/subscription and platform key where independent monitored bucket boundaries are required. Multi-bucket discovery is not a guarantee of multi-bucket event coverage. A deployed image can differ from current source, so validate its actual boundary before expanding monitoring.
 
-* configure bucket notifications in Google Cloud for buckets that should publish events
-* configure the connector to consume the Pub/Sub subscription
-* enable protection in DSX-Connect 2 for buckets that should be acted on
+Each intended bucket needs a [Cloud Storage notification configuration](https://cloud.google.com/storage/docs/reporting-changes) publishing to the topic consumed by the connector subscription. A bucket with no notification, or one publishing to another topic, does not feed this monitor. Bucket notification setup and Pub/Sub subscription consumption are separate checks.
 
-## Verify Registration
+The callback does not consult per-scope monitor mode before forwarding an accepted event. A protected scope provides attribution and policy when matched; it is not currently a universal admission gate for unsolicited connector events. Do not rely on the console switch alone to stop this event source. Disable connector monitoring or provider delivery when stopping it, and inspect queued work separately.
+
+To validate, upload one harmless, uniquely named file inside the configured bucket/prefix. Confirm a **Monitor event** job with the correct target completes in **Scan Results**; a log saying “queued” establishes delivery, not successful scanning.
+
+## Configuration reference
+
+### Key Settings
+
+| Key | Description |
+| --- | --- |
+| `env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE` | Must be `"true"` for DSX-Connect 2 registration. |
+| `env.DSXCONNECTOR_REGISTER_WITH_CORE` | Usually `"false"` for DSX-Connect 2-only deployments. |
+| `env.DSXCONNECTOR_DSX_CONNECT_V2_URL` | DSX-Connect 2 API URL. In-cluster default is `http://dsx-connect-api:8091`. |
+| `env.DSXCONNECTOR_INSTANCE_ID` | Stable identity for this running connector instance. Changing it creates a separate connector record. |
+| `env.DSXCONNECTOR_PLATFORM` | Connector adapter type. Use `"gcs"`. |
+| `env.DSXCONNECTOR_PLATFORM_KEY` | Stable operator-chosen key for the platform boundary shown and routed by DSX-Connect 2. It may match a GCP project, folder, org, tenant, or lab/account label, but it is not the credential source. |
+| `env.DSXCONNECTOR_ASSET` | Optional configured bucket or `bucket/prefix` fallback. In DSX-Connect 2, protected scopes usually provide the actual scan target. |
+| `env.DSXCONNECTOR_FILTER` | Optional legacy include/exclude list relative to `DSXCONNECTOR_ASSET`; do not assume ordered first-match semantics used by the newer v2 rule fields. |
+| `env.DSXCONNECTOR_GCS_ASSET_INVENTORY_SCOPE` | Optional Cloud Asset Inventory scope for broad bucket discovery, such as `projects/PROJECT_ID`, `folders/FOLDER_ID`, or `organizations/ORG_ID`. |
+| `serviceAccount.create` | Creates a Kubernetes service account for WIF deployments when `true`. |
+| `serviceAccount.annotations` | Kubernetes service account annotations, including `iam.gke.io/gcp-service-account` for GKE WIF. |
+| `gcp.credentialsSecretName` | Secret name containing `service-account.json`. Leave empty for WIF/ADC. |
+
+### Legacy and Fallback Settings
+
+`DSXCONNECTOR_ITEM_ACTION` and `DSXCONNECTOR_ITEM_ACTION_MOVE_METAINFO` are connector-level remediation defaults.
+They are the primary remediation controls for DSX-Connect 1.x/core flows.
+
+For DSX-Connect 2, protection profiles generate a requested action for each remediation event.
+The connector uses these env vars only as fallback defaults when no requested action is present.
+
+## Verification
+
+### Verify Registration
 
 Check the connector pod:
 
@@ -363,13 +364,9 @@ http://127.0.0.1:8091/
 The connector should appear under **Assets > Connectors**.
 When the connector stops heartbeating, the console shows it as offline after its lease expires.
 
-## Tear Down
+## Troubleshooting
 
-```bash
-helm uninstall gcs -n dsx-connect
-```
-
-## Common Issues
+### Common Issues
 
 | Symptom | Likely cause | Check |
 | --- | --- | --- |
@@ -378,3 +375,13 @@ helm uninstall gcs -n dsx-connect
 | Connector starts but does not register | Control plane URL is wrong or API is unavailable | Check `DSXCONNECTOR_DSX_CONNECT_V2_URL` and API service |
 | Connector registers but asset reads fail | Repository credentials or asset settings are wrong | Check connector logs and repository-specific secret values |
 | Connector appears offline | Heartbeats stopped or lease expired | Check connector pod status and logs |
+
+## Upgrade and removal
+
+Upgrade through the same Helm/GitOps workflow with a reviewed chart and image version. Preserve credentials, identity, and persistent state; validate a small scan after upgrade. Uninstalling does not cancel queued scans or delete core history.
+
+### Tear Down
+
+```bash
+helm uninstall gcs -n dsx-connect
+```

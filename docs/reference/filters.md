@@ -1,15 +1,14 @@
-# Rsync‑Like Filter Rules
+# Legacy connector filters
 
-The `DSXCONNECTOR_FILTER` follows rsync include/exclude semantics for scoping scans under a connector’s asset root.
+`DSXCONNECTOR_FILTER` is the legacy connector-level file filter. Its syntax is inspired by rsync, but its evaluation is **not rsync's ordered first-match behavior**. The implementation groups includes and excludes: any matching exclusion wins, regardless of its position; when includes are supplied, a file must also match an inclusion.
 
-- `?` matches any single character except a slash (/)
-- `*` matches zero or more non‑slash characters
-- `**` matches zero or more characters, including slashes
-- `-` / `--exclude` exclude the following match
-- `+` / `--include` include the following match (everything else is implicitly included unless a later exclude removes it)
-- Tokens can be comma‑separated or space‑separated; quote tokens with spaces
-- Prefix `+`/`-` directly onto the pattern (no space) or use the long forms `--include pattern`, `--exclude pattern`.
-- When mixing includes/excludes, add explicit `+` rules to keep intent clear (e.g., include only `/Finance/**` before dropping `tmp/`).
+For v2 asset discovery, use [deployment discovery filters](../dsx-connect-2/deployment/connectors/discovery-filters.md). For files in a protected asset, use [protection-profile filters](../dsx-connect-2/operations/protection-filters.md) with a compatible control-plane/connector image. Those fields use ordered rules and have different roots; do not copy a legacy filter into them without reviewing its meaning.
+
+- `?`, `*`, and `**` provide the legacy matcher's path/glob syntax.
+- `-` / `--exclude` mark exclusions; `+` / `--include` mark inclusions.
+- Tokens can be comma- or space-separated; quote tokens containing spaces.
+- Bare directory names select/prune subtrees; glob behavior is implemented by the legacy matcher and is not a complete rsync implementation.
+- Use positive patterns alone to select a subset. Do not add a catch-all exclusion to an allowlist: it excludes the included files too.
 
 Examples (paths are relative to `DSXCONNECTOR_ASSET`):
 
@@ -25,6 +24,4 @@ Examples (paths are relative to `DSXCONNECTOR_ASSET`):
 | "-tmp --exclude cache"                             | Exclude `tmp` and `cache` directories                                                                                     |
 | "sub1 -tmp --exclude sub2"                         | Include `sub1` subtree but exclude `tmp` and `sub2`. Same as `+sub1/** -tmp --exclude sub2` or `--include sub1 -tmp -sub2` |
 | "'scan here' -'not here' --exclude 'not here either'" | Quoted tokens for names with spaces                                                                                       |
-| "+Finance/**, -**"                                 | Include only `Finance/` subtree and drop everything else.                                                                 |
 | "+**/*.pdf, -tmp/**"                               | Keep PDFs anywhere but drop anything under a `tmp/` folder.                                                               |
-| "--include Finance/** --include Legal/** -**"      | Two explicit include rules followed by a drop-everything-else exclude.                                                    |

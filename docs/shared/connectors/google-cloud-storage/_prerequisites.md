@@ -11,4 +11,4 @@ Optional (for remediation actions):
 
 See:
 
-➡️ [Google Cloud Credentials](../../reference/google-cloud-credentials.md)
+➡️ [Google Cloud Credentials](../../../reference/google-cloud-credentials.md)

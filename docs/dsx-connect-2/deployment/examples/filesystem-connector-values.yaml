@@ -11,7 +11,7 @@ env:
 
   # DSX-Connect 2 registration.
   # For DSX-Connect 1.x/core deployments, set REGISTER_WITH_CORE=true and
-  # REGISTER_WITH_NG_CONTROL_PLANE=false.
+  # REGISTER_WITH_CONTROL_PLANE=false.
   DSXCONNECTOR_REGISTER_WITH_CORE: "false"
   DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
 

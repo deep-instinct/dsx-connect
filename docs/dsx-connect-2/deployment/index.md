@@ -23,7 +23,7 @@ Have the following available:
 - A Kubernetes cluster, a storage class for persistent volumes, and permission to deploy into the chosen namespace.
 - `kubectl` configured for that cluster and Helm with OCI registry support. For environments that do not permit Helm at deployment time, use [static manifests](static-manifests.md).
 - Network access to the image registry, DSXA, PostgreSQL/RabbitMQ, and the repository APIs your connectors use.
-- Repository credentials with the required visibility and actions. Review the provider-specific permissions in [Deploy connectors](connectors/index.md) before granting access.
+- Repository credentials with the required visibility and actions. Review [credential visibility and permissions](connectors/credential-access.md) before granting access.
 - An ingress/DNS/TLS plan if operators or applications will access the service outside the cluster.
 
 For a local evaluation, Kubernetes can run in a local VM or desktop environment. Docker or Colima on the operator's workstation is not required when deploying released artifacts to a remote cluster.
@@ -40,7 +40,7 @@ Before continuing, confirm that the API is healthy, the Operator Console loads, 
 
 Choose a provider in [Deploy connectors](connectors/index.md). Configure its credentials, repository boundary, persistent state where needed, and connectivity to the core. Confirm that it registers and discovers the assets expected for those credentials.
 
-Permissions determine what the connector can access. Discovery filters narrow visible inventory; they do not replace repository permissions.
+Permissions determine what the connector can access. [Discovery filters](connectors/discovery-filters.md) narrow visible inventory; they do not replace repository permissions.
 
 ## 4. Protect a test asset and validate a scan
 
@@ -54,4 +54,4 @@ For ongoing coverage, configure a schedule or enable monitoring where supported.
 
 Validate backups and restore procedures, persistent storage, secrets management, TLS and access controls, log retention, and resource limits. Watch queue age, scan duration, disk space, and DSXA health while increasing load gradually. Connector and scanner capacity must grow with worker concurrency.
 
-Use the Operator Console for day-to-day protection and scan operations. Local builds and developer scripts are covered separately in [Development deployment](development.md).
+Use [Connectors and scans](../operations/connectors-and-scans.md) for day-to-day operation and the [Console Guide](../../console-guide/index.md) for the operator workflow. Local builds and developer scripts are covered separately in [Development deployment](development.md).

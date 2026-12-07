@@ -77,3 +77,9 @@ Resumed one lab scan replica on the existing 2.0.44 image with the applied CPU/m
 The control-plane service now rejects unsupported monitoring enablement on scope creation, mode changes, and re-enabling. The integration capability is required; registered instances must advertise monitor/events support. Disabling monitoring and unrelated scope edits remain possible. The console receives `monitoring_supported`, disables unsupported Off switches with an explanation, and skips unsupported bulk enable targets. Capability does not establish provider notification/subscription readiness.
 
 The targeted lab overlay adds `control_plane_service.py` to ConfigMap `dsx-connect-discovery-cadence-20261130`, mounted read-only at `/app/dsx_connect_v2/dsx_connect_v2/control_plane/service.py`. Reconcile/remove this additional override along with the route/preparation/HTML overrides when upgrading to a complete image. No monitoring assignments were changed during deployment. Focused service, route, and console checks: 94 passed.
+
+## December 7 product icon refresh
+
+Generated DSX-Connect branding from the approved slanted-tail arrow SVG: transparent/color variants, dark rounded app tile, 16–1024 PNGs, web ICO, Apple touch/PWA icons, and desktop ICO/ICNS. The reproducible generator is `scripts/build_dsx_connect_icons.py` (requires librsvg). Updated docs/header assets, console branding paths/manifest, and legacy UI/desktop packaging assets. Existing desktop installations require a rebuilt package. Provider and DSX-Transfer icons are unchanged.
+
+The lab console receives the static assets through ConfigMap `dsx-connect-brand-arrows-20261207`, volume `product-brand-assets`, mounted at the UI assets `icons` directory and `manifest.webmanifest` subPath. A preflight found no active scan preparation. Reconcile/remove this branding overlay along with the existing source overrides when deploying a complete rebuilt image containing the assets.

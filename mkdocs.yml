@@ -129,10 +129,10 @@ nav:
       - Connectors:
           - Overview: dsx-connect-2/deployment/connectors/index.md
           - Deploy a Connector:
-              - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
-              - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
-              - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
               - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
+              - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
+              - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
+              - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
       - Static Kubernetes Manifests: dsx-connect-2/deployment/static-manifests.md
 
   - Case Studies / Walkthroughs:

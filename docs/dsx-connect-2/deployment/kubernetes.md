@@ -15,6 +15,10 @@ This guide focuses on standard Kubernetes deployment with `kubectl` and Helm.
 For customer environments that cannot run Helm in production, render the same charts to YAML and apply them with `kubectl`.
 See [Static Kubernetes Manifests](static-manifests.md).
 
+## Plan capacity first
+
+Use [Resource recommendations](resource-recommendations.md) to budget the core services, connectors, scanner, and storage before enabling scans. Start with one scan worker and one concurrent upload, apply CPU/memory boundaries, and validate with representative files before increasing concurrency. The guide includes a supported scan-worker Helm overlay and explains which resource settings require separate manifests.
+
 ## Prerequisites
 
 * Kubernetes 1.19+
@@ -37,14 +41,14 @@ The examples use:
 | --- | --- |
 | Helm release | `dsx-connect` |
 | Namespace | `dsx-connect` |
-| Chart version | `2.0.20` |
+| Chart version | `2.0.45` |
 
 Set these variables once for the shell session:
 
 ```bash
 export RELEASE=dsx-connect
 export NAMESPACE=dsx-connect
-export DSX_CONNECT_VERSION=2.0.20
+export DSX_CONNECT_VERSION=2.0.45
 ```
 
 When examples show a release name or namespace, they use these values.
@@ -53,8 +57,8 @@ When examples show a release name or namespace, they use these values.
 
 DSX-Connect 2 release builds publish both:
 
-* a container image, such as `dsxconnect/dsx-connect:2.0.20`
-* an OCI Helm chart, such as `dsxconnect/dsx-connect-chart --version 2.0.20`
+* a container image, such as `dsxconnect/dsx-connect:2.0.45`
+* an OCI Helm chart, such as `dsxconnect/dsx-connect-chart --version 2.0.45`
 
 The chart `appVersion` is intended to match the DSX-Connect image version for release builds.
 If you deploy a released chart without overriding `image.tag`, the chart uses the matching released image tag.
@@ -529,7 +533,7 @@ ingress:
 Update the pinned chart version and run Helm again:
 
 ```bash
-export DSX_CONNECT_VERSION=2.0.20
+export DSX_CONNECT_VERSION=2.0.45
 
 helm upgrade --install "$RELEASE" \
   oci://registry-1.docker.io/dsxconnect/dsx-connect-chart \

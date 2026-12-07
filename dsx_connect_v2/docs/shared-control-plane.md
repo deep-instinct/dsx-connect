@@ -148,7 +148,7 @@ Initial NG support now includes:
 Connector-side opt-in settings use the existing `DSXCONNECTOR_` prefix:
 
 - `DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE=true`
-- `DSXCONNECTOR_DSX_CONNECT_V2_URL=http://dsx-connect-v2:8091`
+- `DSXCONNECTOR_DSX_CONNECT_URL=http://dsx-connect-v2:8091`
 - `DSXCONNECTOR_INSTANCE_ID=...` for a deployment-native connector instance ID
 - `DSXCONNECTOR_INTEGRATION_ID=...` when linking to a pre-created integration
 - `DSXCONNECTOR_PLATFORM=...` when the inferred platform name is not specific enough

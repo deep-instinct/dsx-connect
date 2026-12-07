@@ -1,5 +1,7 @@
 # Filesystem Connector
 
+See [Credential visibility and permissions](credential-access.md) for discovery, content-read, monitoring, and remediation access requirements.
+
 The Filesystem connector scans files from a mounted filesystem.
 
 In Kubernetes, the behavior of this connector is determined by the storage backend used for the mounted volume.
@@ -14,313 +16,25 @@ The connector scans this internal directory.
 
 ---
 
-## Full Scan and Monitoring Guidance
+## Prerequisites and access
 
-Full scans establish baseline coverage across the mounted filesystem scope at a point in operational time.
+A running v2 core, workers, and DSXA; Kubernetes/Helm access; and a mounted filesystem with traversal/list/read permissions. Remediation additionally needs write/delete permissions and a writable destination. Review [credential access](credential-access.md), [resource sizing](../resource-recommendations.md), and [storage setup](filesystem-storage.md).
 
-Because the underlying filesystem may remain active during scanning, full scans should be treated as best-effort enumeration of a live data set rather than immutable point-in-time snapshots.
+## Deployment
 
-Continuous monitoring or event-driven protection, where enabled and supported by the deployment model, maintains convergence by detecting:
-
-* newly created objects
-* modified objects
-* overwritten objects
-* post-scan changes
-
-Operationally:
-
-* full scans are recommended during lower repository activity when possible
-* monitoring should remain enabled for steady-state protection where the deployment supports it
-* protection coverage is achieved through the combination of baseline scanning and continuous monitoring
-
----
-
-## Storage Architecture
-
-In Kubernetes, this filesystem volume is typically provided using a PersistentVolumeClaim (PVC) backed by a StorageClass.
-
-For a deeper dive into Kubernetes storage concepts, see [Reference: Kubernetes Storage](../../../reference/kubernetes-storage.md).
-
-```mermaid
-flowchart TD
-    SC[StorageClass]
-    PV[PersistentVolume]
-    PVC[PersistentVolumeClaim]
-    POD[Filesystem Connector Pod]
-    MOUNT[Mounted volume at /app/scan_folder]
-    ASSET[DSXCONNECTOR_ASSET=/app/scan_folder]
-
-    SC --> PV
-    PV --> PVC
-    PVC --> POD
-    POD --> MOUNT
-    MOUNT --> ASSET
+```bash
+export NAMESPACE=dsx-connect
+export FILESYSTEM_VERSION=2.0.8
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-### Kubernetes-managed storage
+The following steps assume the PVC has been prepared and mount it into the connector.
 
-Most Kubernetes clusters use dynamic provisioning, where a StorageClass automatically creates a PersistentVolume when a PVC is requested.
+### Prepare storage
 
-Common examples include:
+Use an existing PVC exposing the intended data, or follow [Filesystem storage setup](filesystem-storage.md) for NFS, SMB, local hostPath, or EFS examples. New dynamically provisioned storage is empty; it does not automatically expose an existing share. The examples below assume `dsxconnect-scan-pvc` exists in `dsx-connect` and the connector UID/GID can traverse and read it.
 
-| Platform | Typical StorageClass |
-| --- | --- |
-| k3s / local clusters | NFS, Longhorn |
-| AWS | EFS |
-| Azure | Azure Files |
-| GCP | Filestore |
-| On-prem | NFS, CephFS |
-
-### RWX Storage and Multi-Replica Deployments
-
-Some Kubernetes storage backends support ReadWriteMany (RWX), allowing multiple pods to mount the same filesystem volume.
-
-RWX storage does not automatically enable horizontal scaling of the Filesystem connector.
-Connector replicas do not coordinate enumeration of the filesystem.
-If multiple replicas scan the same root directory, they may enumerate the same files independently.
-
-For large datasets, partition storage across multiple connector assets instead of running multiple replicas against the same directory.
-
-Example sharding pattern:
-
-```text
-/data/shard1
-/data/shard2
-/data/shard3
-```
-
-Each connector instance scans a different root directory.
-
----
-
-## Minimal Deployment
-
-The following steps install the connector with minimal configuration changes.
-
-### 1. Create Storage
-
-Choose the storage model that matches your platform and filesystem access mode.
-All examples below use the same claim name, `dsxconnect-scan-pvc`, referenced during connector install as `scanVolume.existingClaim`.
-
-!!! info "Static vs Dynamic provisioning"
-    Static provisioning is typically used when the filesystem already exists and contains files to scan.
-    Dynamic provisioning is useful when Kubernetes should create and manage storage automatically.
-
-=== "k3s/Colima + NFS"
-
-    Ensure an NFS server/export exists and is reachable from your cluster nodes.
-
-    Example `nfs-storageclass.yaml`:
-
-    ```yaml
-    apiVersion: storage.k8s.io/v1
-    kind: StorageClass
-    metadata:
-      name: nfs-csi
-    provisioner: nfs.csi.k8s.io
-    parameters:
-      server: 10.0.0.25
-      share: /exports/dsxconnect
-    reclaimPolicy: Retain
-    volumeBindingMode: Immediate
-    mountOptions:
-      - nfsvers=4.1
-    ```
-
-    Example `scan-pvc.yaml`:
-
-    ```yaml
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    metadata:
-      name: dsxconnect-scan-pvc
-      namespace: dsx-connect
-    spec:
-      accessModes:
-        - ReadWriteMany
-      storageClassName: nfs-csi
-      resources:
-        requests:
-          storage: 100Gi
-    ```
-
-    Apply:
-
-    ```bash
-    kubectl apply -f nfs-storageclass.yaml
-    kubectl apply -f scan-pvc.yaml
-    ```
-
-=== "k3s + Windows Share (SMB/CIFS)"
-
-    Use this when your data lives on a Windows SMB share and you want Kubernetes storage resources to manage mounts.
-
-    Install the SMB CSI driver in the cluster:
-
-    ```text
-    https://github.com/kubernetes-csi/csi-driver-smb
-    ```
-
-    Example `smb-credentials.yaml`:
-
-    ```yaml
-    apiVersion: v1
-    kind: Secret
-    metadata:
-      name: smb-credentials
-      namespace: dsx-connect
-    type: Opaque
-    stringData:
-      username: "dsxconnect"
-      password: "dsxconnect"
-    ```
-
-    Example static `scan-pv-pvc.yaml` for scanning existing share-root data:
-
-    ```yaml
-    apiVersion: v1
-    kind: PersistentVolume
-    metadata:
-      name: dsxconnect-scan-pv
-    spec:
-      capacity:
-        storage: 100Gi
-      accessModes:
-        - ReadWriteMany
-      persistentVolumeReclaimPolicy: Retain
-      storageClassName: ""
-      csi:
-        driver: smb.csi.k8s.io
-        volumeHandle: dsxconnect-scan-root-vol-001
-        volumeAttributes:
-          source: "//10.2.4.130/scan"
-        nodeStageSecretRef:
-          name: smb-credentials
-          namespace: dsx-connect
-    ---
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    metadata:
-      name: dsxconnect-scan-pvc
-      namespace: dsx-connect
-    spec:
-      storageClassName: ""
-      accessModes:
-        - ReadWriteMany
-      resources:
-        requests:
-          storage: 100Gi
-      volumeName: dsxconnect-scan-pv
-    ```
-
-    Apply:
-
-    ```bash
-    kubectl apply -f smb-credentials.yaml
-    kubectl apply -f scan-pv-pvc.yaml
-    ```
-
-    !!! warning "SMB change detection"
-        SMB/CIFS mounts often do not emit inotify events in containers.
-        If monitor mode is enabled, force polling for reliable detection.
-
-=== "k3s/Colima + Local Filesystem"
-
-    For single-node development clusters, you can bind to local node storage.
-
-    !!! note "k3s on Colima vs Linux host"
-        For k3s in Colima, start Colima with a host mount so `hostPath` paths are visible to the k3s node VM:
-
-        ```bash
-        colima start --kubernetes --mount /Users/<you>/dsx-data:w
-        ```
-
-        For k3s on a Linux host, `hostPath` uses native host paths.
-
-    Example `scan-pv-pvc.yaml`:
-
-    ```yaml
-    apiVersion: v1
-    kind: PersistentVolume
-    metadata:
-      name: dsxconnect-scan-pv
-    spec:
-      capacity:
-        storage: 100Gi
-      accessModes:
-        - ReadWriteMany
-      hostPath:
-        path: /var/dsx-connect-2-test
-    ---
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    metadata:
-      name: dsxconnect-scan-pvc
-      namespace: dsx-connect
-    spec:
-      storageClassName: ""
-      accessModes:
-        - ReadWriteMany
-      resources:
-        requests:
-          storage: 100Gi
-      volumeName: dsxconnect-scan-pv
-    ```
-
-    Apply:
-
-    ```bash
-    kubectl apply -f scan-pv-pvc.yaml
-    ```
-
-    !!! warning "hostPath limitations"
-        `hostPath` ties the workload to a node and is not recommended for multi-node production clusters.
-
-=== "AWS EKS (EFS CSI)"
-
-    Use this when running on EKS with the AWS EFS CSI driver.
-
-    Example `efs-storageclass.yaml`:
-
-    ```yaml
-    apiVersion: storage.k8s.io/v1
-    kind: StorageClass
-    metadata:
-      name: efs-sc
-    provisioner: efs.csi.aws.com
-    parameters:
-      provisioningMode: efs-ap
-      fileSystemId: fs-12345678
-      directoryPerms: "750"
-    reclaimPolicy: Retain
-    volumeBindingMode: Immediate
-    ```
-
-    Example `scan-pvc.yaml`:
-
-    ```yaml
-    apiVersion: v1
-    kind: PersistentVolumeClaim
-    metadata:
-      name: dsxconnect-scan-pvc
-      namespace: dsx-connect
-    spec:
-      accessModes:
-        - ReadWriteMany
-      storageClassName: efs-sc
-      resources:
-        requests:
-          storage: 100Gi
-    ```
-
-    Apply:
-
-    ```bash
-    kubectl apply -f efs-storageclass.yaml
-    kubectl apply -f scan-pvc.yaml
-    ```
-
-### 2. Install the Connector
+### Install
 
 === "Quick Install"
 
@@ -341,7 +55,6 @@ All examples below use the same claim name, `dsxconnect-scan-pvc`, referenced du
       --set-string env.DSXCONNECTOR_REGISTER_WITH_CORE=false \
       --set-string env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE=true \
       --set-string env.DSXCONNECTOR_DSX_CONNECT_URL=http://dsx-connect-api:8091 \
-      --set-string env.DSXCONNECTOR_DSX_CONNECT_V2_URL=http://dsx-connect-api:8091 \
       --set-string env.DSXCONNECTOR_INSTANCE_ID=filesystem-local-1 \
       --set-string env.DSXCONNECTOR_PLATFORM=filesystem \
       --set-string env.DSXCONNECTOR_PLATFORM_KEY=local-kubernetes \
@@ -361,7 +74,7 @@ All examples below use the same claim name, `dsxconnect-scan-pvc`, referenced du
 
     ```bash
     helm pull oci://registry-1.docker.io/dsxconnect/filesystem-connector-chart \
-      --version <connector_version> \
+      --version "$FILESYSTEM_VERSION" \
       --untar
     ```
 
@@ -379,7 +92,6 @@ All examples below use the same claim name, `dsxconnect-scan-pvc`, referenced du
       DSXCONNECTOR_REGISTER_WITH_CORE: "false"
       DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
       DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-      DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
       DSXCONNECTOR_INSTANCE_ID: "filesystem-local-1"
       DSXCONNECTOR_PLATFORM: "filesystem"
       DSXCONNECTOR_PLATFORM_KEY: "local-kubernetes"
@@ -419,35 +131,13 @@ All examples below use the same claim name, `dsxconnect-scan-pvc`, referenced du
       -f filesystem-connector-values.yaml
     ```
 
----
+## Discovery and protection
 
-## Required Settings
+### Baseline coverage
 
-### `DSXCONNECTOR_ASSET`
+A full scan enumerates a live repository; it is not a point-in-time snapshot. Start with a small detect-only scan, inspect its completed results, then configure and validate the adapter's monitoring path. A discovery row or queued event alone does not prove content has been scanned.
 
-Defines the root directory that the connector scans.
-
-Example:
-
-```bash
-DSXCONNECTOR_ASSET=/app/scan_folder
-```
-
-Unlike Docker deployments, this path refers to the mounted volume path inside the container.
-
-!!! note "Kubernetes Filesystem Special Case"
-    This is one of the few deployment cases where you should usually leave `DSXCONNECTOR_ASSET` aligned to the chart's mount path.
-
-    The filesystem connector must read files by an actual in-container filesystem path.
-    In Kubernetes, that path is determined by the volume mount.
-    The real scan source is configured with `scanVolume.*`, not by changing `DSXCONNECTOR_ASSET` to a PVC name.
-
-Required pattern:
-
-* Configure source storage with `scanVolume.existingClaim` or `scanVolume.hostPath`.
-* Keep `env.DSXCONNECTOR_ASSET` aligned to the mounted path, default `/app/scan_folder`.
-
-## How the Mounted Root Appears in the UI
+### How the Mounted Root Appears in the UI
 
 For Kubernetes deployments, `scanVolume.*` selects the real storage and `DSXCONNECTOR_ASSET` selects the in-container path where that storage is visible.
 
@@ -466,10 +156,9 @@ env:
 In this example, files from the k3s node path `/var/dsx-connect-2-test` appear inside the connector pod at `/app/scan_folder`.
 The connector reads and scans the in-container path.
 
-In the Operator Console under **Assets > Protected**:
+In the Operator Console under **Assets > Protected Assets**:
 
-* **Source: configured_asset** shows the configured root itself, `/app/scan_folder`.
-* **Source: inventory_enumeration** shows first-level child directories under that root.
+The configured root is `/app/scan_folder`; discovery can also return first-level child directories under it. `configured_asset` and `inventory_enumeration` are API discovery sources, not controls in the current console. Use the connector and asset-name filters to find the intended root or directory.
 
 If the mounted root contains:
 
@@ -499,20 +188,23 @@ Required pattern:
 * Configure destination storage with `quarantineVolume.existingClaim` or `quarantineVolume.hostPath`.
 * Keep `env.DSXCONNECTOR_ITEM_ACTION_MOVE_METAINFO` aligned to `quarantineVolume.mountPath`, default `/app/quarantine`.
 
-### DSX-Connect 2 Registration
+### Shared registration and identity
 
-| Key | Description |
-| --- | --- |
-| `env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE` | Must be `"true"` for DSX-Connect 2 registration. |
-| `env.DSXCONNECTOR_REGISTER_WITH_CORE` | Usually `"false"` for DSX-Connect 2-only deployments. |
-| `env.DSXCONNECTOR_DSX_CONNECT_V2_URL` | DSX-Connect 2 API URL. In-cluster default is `http://dsx-connect-api:8091`. |
-| `env.DSXCONNECTOR_INSTANCE_ID` | Stable connector instance ID. |
-| `env.DSXCONNECTOR_PLATFORM` | Use `"filesystem"`. |
-| `env.DSXCONNECTOR_PLATFORM_KEY` | Host, cluster, tenant, or other boundary represented by this connector. |
+Use [General connector configuration](general.md) for registration flags, API URLs, instance IDs, and integration grouping. Set `DSXCONNECTOR_PLATFORM` to `"filesystem"` and choose a platform key identifying this mounted repository, such as `prod-cluster-a/shared-documents`. Separate mounts with different contents should have distinct keys; the key does not grant filesystem access.
 
----
+### Operate protected assets
 
-## Monitoring Settings
+After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
+
+### Deployment discovery filters
+
+Rules match directory paths relative to the mounted root. The root has an empty path; `/private/***` hides the immediate `private` directory. This does not change file walking or monitoring. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.
+
+## Monitoring
+
+### Monitoring Settings
+
+The watcher observes the configured filesystem root. Its callbacks submit detected changes; they do not fetch the console's per-scope monitoring state before each event. Use the deployment monitoring flag/root/filter to control this event source, and validate a test change before relying on coverage. Stopping monitoring does not cancel queued work.
 
 ### `DSXCONNECTOR_MONITOR`
 
@@ -538,16 +230,44 @@ Polling interval in milliseconds when force polling is enabled.
 DSXCONNECTOR_MONITOR_POLL_INTERVAL_MS=1000
 ```
 
----
+## Configuration reference
 
-## Scaling Considerations
+### Required Settings
+
+### `DSXCONNECTOR_ASSET`
+
+Defines the root directory that the connector scans.
+
+Example:
+
+```bash
+DSXCONNECTOR_ASSET=/app/scan_folder
+```
+
+This is the mounted path inside the container in both Kubernetes and container-based deployments; it is not a host path or PVC name.
+
+!!! note "Kubernetes Filesystem Special Case"
+    This is one of the few deployment cases where you should usually leave `DSXCONNECTOR_ASSET` aligned to the chart's mount path.
+
+    The filesystem connector must read files by an actual in-container filesystem path.
+    In Kubernetes, that path is determined by the volume mount.
+    The real scan source is configured with `scanVolume.*`, not by changing `DSXCONNECTOR_ASSET` to a PVC name.
+
+Required pattern:
+
+* Configure source storage with `scanVolume.existingClaim` or `scanVolume.hostPath`.
+* Keep `env.DSXCONNECTOR_ASSET` aligned to the mounted path, default `/app/scan_folder`.
+
+### Scaling Considerations
 
 Even with shared RWX storage:
 
 * Multiple replicas scanning the same root can duplicate enumeration.
 * Large datasets should be partitioned across assets.
 
-## Verify Registration
+## Verification
+
+### Verify Registration
 
 Check the connector pod:
 
@@ -559,24 +279,36 @@ kubectl logs -n dsx-connect deploy/filesystem-filesystem-connector
 Open the Operator Console:
 
 ```text
-http://127.0.0.1:8091/
+http://127.0.0.1:8091/api/v1/ui/
 ```
 
 The connector should appear under **Assets > Connectors**.
 When the connector stops heartbeating, the console shows it as offline after its lease expires.
 
-## Tear Down
+1. Check the rollout, logs, expected connector identity, and registration under **Assets > Connectors**.
+2. Discover the intended bucket/folder and confirm the credential or mount boundary.
+3. Protect a small asset with a detect-only profile and run **Start Full Scan**.
+4. Verify its target, file reads, completed job, and findings in **Scan Results**.
+5. For monitoring, create or modify one harmless test file inside the configured event boundary and verify a new completed job. Review the adapter-specific monitoring limits above.
 
-```bash
-helm uninstall filesystem -n dsx-connect
-```
+## Troubleshooting
 
-## Common Issues
+### Common Issues
 
 | Symptom | Likely cause | Check |
 | --- | --- | --- |
 | Connector pod is `ImagePullBackOff` | Cluster cannot pull the image | Verify registry, tag, pull secret, and `image.pullPolicy` |
 | Filesystem pod has `FailedMount` | PVC, hostPath, or storage class is wrong | `kubectl describe pod -n dsx-connect` |
-| Connector starts but does not register | Control plane URL is wrong or API is unavailable | Check `DSXCONNECTOR_DSX_CONNECT_V2_URL` and API service |
+| Connector starts but does not register | Control plane URL is wrong or API is unavailable | Check `DSXCONNECTOR_DSX_CONNECT_URL` and API service |
 | Connector registers but reads fail | Mounted path and `DSXCONNECTOR_ASSET` do not align | Check `scanVolume.mountPath` and `env.DSXCONNECTOR_ASSET` |
 | Monitoring misses changes | Filesystem events do not propagate through the mount | Enable `DSXCONNECTOR_MONITOR_FORCE_POLLING` |
+
+## Upgrade and removal
+
+Upgrade through the same Helm/GitOps workflow with a reviewed chart and image version. Preserve credentials, identity, and persistent state; validate a small scan after upgrade. Uninstalling does not cancel queued scans or delete core history.
+
+### Tear Down
+
+```bash
+helm uninstall filesystem -n dsx-connect
+```

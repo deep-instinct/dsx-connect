@@ -13,18 +13,15 @@ theme:
   name: material
   custom_dir: docs/overrides
   logo: assets/dsx-connect-icon-white.svg
-  favicon: assets/dsx-connect-icon-blue.svg
+  favicon: assets/dsx-connect-icon-white.svg
   features:
-    - navigation.indexes
     - navigation.tabs
     - navigation.tabs.sticky
-    - navigation.prune
     - navigation.instant
     - navigation.tracking
     - navigation.path
     - navigation.top
     - navigation.sections
-    - navigation.expand
     - header.social
     - content.code.copy
     - search.suggest
@@ -126,29 +123,50 @@ nav:
 
   - Deployment:
       - Overview: dsx-connect-2/deployment/index.md
+      - Resource Recommendations: dsx-connect-2/deployment/resource-recommendations.md
       - DSX-Connect Core: dsx-connect-2/deployment/kubernetes.md
       - PostgreSQL and RabbitMQ: dsx-connect-2/deployment/postgres-rabbitmq.md
       - Connectors:
           - Overview: dsx-connect-2/deployment/connectors/index.md
-          - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
-          - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
-          - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
-          - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
+          - Configuration:
+              - General: dsx-connect-2/deployment/connectors/general.md
+              - Credential Visibility and Permissions: dsx-connect-2/deployment/connectors/credential-access.md
+              - Discovery Filters: dsx-connect-2/deployment/connectors/discovery-filters.md
+              - Protection Filters: dsx-connect-2/operations/protection-filters.md
+          - Deploy a Connector:
+              - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
+              - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
+              - Azure Blob Storage: dsx-connect-2/deployment/connectors/azure-blob-storage.md
+              - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
+              - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
+              - SharePoint: dsx-connect-2/deployment/connectors/sharepoint.md
       - Static Kubernetes Manifests: dsx-connect-2/deployment/static-manifests.md
 
   - Case Studies / Walkthroughs:
       - Developer File API and Managed File Transfer: case-studies/developer-file-api-vs-mft.md
       - Scanning Windows Fileshares: case-studies/windows-fileshares.md
-      - GKE Cluster Networking Troubleshooting: case-studies/gke-cluster-networking-troubleshooting.md
       - BTP Inline Scan Flow: case-studies/btp-inline-scan-diagram.md
 
+  - Console Guide:
+      - Overview: console-guide/index.md
+      - Settings: console-guide/settings.md
+
   - Operations:
+      - Operating Connectors and Scans: dsx-connect-2/operations/connectors-and-scans.md
       - Performance Tuning: operations/performance-tuning-job-comparisons.md
       - Connector Batch Benchmarks: operations/connector-batch-benchmark-summary.md
       - Syslog Forwarding: operations/syslog.md
       - Failed Scans and Dead Letter Queues: operations/dead-letter-queues.md
+      - Quarantine and Remediation: operations/quarantine-and-remediation.md
+      - Benchmarking:
+          - Running Benchmarks: dsx-connect-2/operations/benchmarking.md
+          - Benchmark Results Deck: dsx-connect-2/operations/dsx-connect-2-benchmark-results-deck.md
 
   - Reference:
+      - Result Events:
+          - Result Sink Model: architecture-vnext/design/models/result-sink-model.md
+          - Forwarding Examples: architecture-vnext/design/result-sink-examples.md
+          - Architecture Decision: architecture-vnext/adr/adr-011-result-sink-and-external-forwarding.md
       - Filter Syntax: reference/filters.md
       - Concepts:
           - Containers vs VMs: reference/concepts/containers-vs-vms.md
@@ -164,23 +182,11 @@ nav:
           - Traefik: reference/traefik.md
       - UI Display Icons: reference/display-icons.md
 
-  - DSX-Connect 2:
-      - Overview: dsx-connect-2/index.md
-      - Architecture:
-          - Result Sink Model: architecture-vnext/design/models/result-sink-model.md
-          - Result Sink Examples: architecture-vnext/design/result-sink-examples.md
-          - ADR 011 Result Sink and External Forwarding: architecture-vnext/adr/adr-011-result-sink-and-external-forwarding.md
-      - Development:
-          - Local Build and Tests: dsx-connect-2/deployment/development.md
-          - Packaging Releases: dsx-connect-2/packaging-releases.md
-      - Operations:
-          - Benchmarking: dsx-connect-2/operations/benchmarking.md
-          - Benchmark Results Deck: dsx-connect-2/operations/dsx-connect-2-benchmark-results-deck.md
-          - Quarantine and Remediation: operations/quarantine-and-remediation.md
-
   - Development:
       - Overview: developer/index.md
-      - DSX-Connect 2 Build and Release Workflow: dsx-connect-2/build-and-release-workflow.md
+      - Local Builds and Testing: dsx-connect-2/deployment/development.md
+      - Build and Release Workflow: dsx-connect-2/build-and-release-workflow.md
+      - Packaging Releases: dsx-connect-2/packaging-releases.md
       - DSXA SDK: developer/dsxa-desktop-and-sdk.md
       - DSXA SDK:
           - Overview: developer/dsxa-sdk.md

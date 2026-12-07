@@ -277,7 +277,7 @@ The chart is located at:
 dist/dsxa_deployment/dpa/dpa-chart
 ```
 
-The base configuration is documented in [values.yaml](../../dist/dsxa_deployment/dpa/dpa-chart/values.yaml).
+The base configuration is in `dist/dsxa_deployment/dpa/dpa-chart/values.yaml`, a generated deployment artifact in the local bundle.
 
 ## 7. Deploy DSX/A
 

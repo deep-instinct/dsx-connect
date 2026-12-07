@@ -4,7 +4,9 @@ See [Credential visibility and permissions](credential-access.md) for discovery,
 
 The `jira-connector` discovers Jira spaces, enumerates issue attachments, and streams eligible files to DSX-Connect for scanning. It is a read-only adapter; comments, uploads, attachment deletion, quarantine, and webhook ingestion are not implemented. Protection settings and scan results belong to DSX-Connect.
 
-## Prerequisites and credentials
+## Prerequisites and access
+
+### Prerequisites and credentials
 
 - A running DSX-Connect 2 deployment and scanner.
 - Kubernetes, Helm with OCI support, and a namespace with a suitable default StorageClass for the checkpoint PVC.
@@ -23,7 +25,9 @@ kubectl create secret generic jira-token \
 
 Do not put token values in Helm values or source control. The chart mounts the Secret and sets `DSXCONNECTOR_JIRA_API_TOKEN_FILE` for the connector.
 
-## Deployment values
+## Deployment
+
+### Deployment values
 
 The following is a starting configuration for a non-demo deployment. Replace the site, email, stable platform key, and JQL before applying it. Save as `jira-values.yaml`:
 
@@ -61,7 +65,7 @@ The configured asset is JQL, not a bucket or filesystem path. With space discove
 !!! warning "Chart demo defaults"
     The current chart defaults to demo mode and a test issue allowlist. Explicitly override both settings for a non-demo deployment. For a constrained trial, set `DSXCONNECTOR_JIRA_DEMO_MODE: "true"` and `DSXCONNECTOR_JIRA_DEMO_ISSUE_KEYS: '["EXAMPLE-1", "EXAMPLE-2"]'`. In demo mode, searches and direct attachment reads are restricted to that allowlist; spaces without eligible issues cannot be scanned.
 
-## Install and verify
+### Install
 
 The repository chart is version `2.0.0`. Pin an approved published chart version:
 
@@ -78,6 +82,39 @@ kubectl logs deployment/jira-connector -n dsx-connect --tail=100
 
 The chart runs one replica with a persistent checkpoint volume and a Recreate strategy. For multiple installations, use distinct release names, `fullnameOverride`, checkpoint PVC names, and instance IDs. Choose the platform key deliberately: matching platform/key pairs share one integration.
 
+
+## Discovery and protection
+
+### Deployment discovery filters
+
+Rules match project keys such as `ENG`, or the literal path `configured-jql` for an explicit configured query. They do not filter individual issues or attachments. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.
+
+## Monitoring
+
+### Enable monitoring after validation
+
+Set `DSXCONNECTOR_MONITOR: "true"` in the reviewed values and upgrade the release. Polling requires v2 registration only: core registration must remain false. Enabled protected scopes are polled at `DSXCONNECTOR_JIRA_POLL_INTERVAL_SECONDS` (default 30, minimum 10).
+
+The first successful scope discovery establishes a baseline of existing attachment IDs. New attachment IDs then create scan-only jobs. Use a manual scan for existing attachments. Checkpoints persist across pod restarts. Failed monitoring submissions use stable idempotency keys; overlapping scopes deduplicate attachments. Those submission retries are separate from restarting an entire manual scan.
+
+Jira search indexing can delay discovery. Monitoring does not intercept uploads or prevent attachments becoming accessible before scanning. Assess polling volume and scope breadth before enabling it across many spaces.
+
+## Configuration reference
+
+| Setting | Purpose |
+| --- | --- |
+| `existingTokenSecret` | Secret holding the scoped API token under key `token`. |
+| `DSXCONNECTOR_JIRA_SITE_URL` / `DSXCONNECTOR_JIRA_EMAIL` | Jira site and account identity. |
+| `DSXCONNECTOR_ASSET` | Configured JQL query; not a bucket/path. |
+| `DSXCONNECTOR_JIRA_DISCOVER_SPACES` | Enables project/space discovery. |
+| `DSXCONNECTOR_JIRA_DEMO_MODE` / `DSXCONNECTOR_JIRA_DEMO_ISSUE_KEYS` | Explicit allowlist controls for a constrained trial; override demo defaults for normal use. |
+| `DSXCONNECTOR_MONITOR` | Enables polling; protected scopes must also be enabled in monitor mode. |
+| `persistence.claimName` | PVC retaining monitoring checkpoints. |
+
+See [common registration settings](index.md#dsx-connect-2-registration) for API URLs, identity, and enrollment.
+
+## Verification
+
 Verify the deployment in stages:
 
 1. Confirm readiness and registration under **Assets > Connectors**, including the expected platform key and version.
@@ -88,15 +125,7 @@ Verify the deployment in stages:
 
 For the confirmation, object-count limitations, submission cap, and View/Cancel behavior, see [Operating connectors and scans](../../operations/connectors-and-scans.md).
 
-## Enable monitoring after validation
-
-Set `DSXCONNECTOR_MONITOR: "true"` in the reviewed values and upgrade the release. Polling requires v2 registration only: core registration must remain false. Enabled protected scopes are polled at `DSXCONNECTOR_JIRA_POLL_INTERVAL_SECONDS` (default 30, minimum 10).
-
-The first successful scope discovery establishes a baseline of existing attachment IDs. New attachment IDs then create scan-only jobs. Use a manual scan for existing attachments. Checkpoints persist across pod restarts. Failed monitoring submissions use stable idempotency keys; overlapping scopes deduplicate attachments. Those submission retries are separate from restarting an entire manual scan.
-
-Jira search indexing can delay discovery. Monitoring does not intercept uploads or prevent attachments becoming accessible before scanning. Assess polling volume and scope breadth before enabling it across many spaces.
-
-## Troubleshooting and removal
+## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
@@ -107,6 +136,10 @@ Jira search indexing can delay discovery. Monitoring does not intercept uploads 
 | No eligible attachments | Scope JQL, filename filters, issue selection, and demo allowlist. |
 | Monitoring sees no new work | Monitoring flag, enabled scopes, baseline/checkpoints, and Jira indexing delay. |
 
+## Upgrade and removal
+
+Upgrade through the same Helm/GitOps workflow with a reviewed chart and image version. Preserve credentials, identity, and persistent state; validate a small scan after upgrade. Uninstalling does not cancel queued scans or delete core history.
+
 Remove through the deployment workflow:
 
 ```bash
@@ -114,7 +147,3 @@ helm uninstall jira -n dsx-connect
 ```
 
 Review checkpoint PVC/data retention before uninstalling or replacing the release. Preserve history and cancel active scans separately when required. Removing the connector does not erase DSX-Connect scan records.
-
-## Deployment discovery filters
-
-Rules match project keys such as `ENG`, or the literal path `configured-jql` for an explicit configured query. They do not filter individual issues or attachments. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

@@ -4,7 +4,7 @@ See [Credential visibility and permissions](credential-access.md) for discovery,
 
 Deploy `azure-blob-storage-connector-chart` to discover containers and read blob content through DSX-Connect 2. The current chart uses a Kubernetes Secret containing an Azure Storage connection string. This guide covers the chart in this repository; it does not assume a managed-identity deployment path.
 
-## Prerequisites
+## Prerequisites and access
 
 - A running DSX-Connect 2 control plane, workers, and scanner.
 - Kubernetes, Helm with OCI support, and network access to the storage account and DSX-Connect API.
@@ -22,7 +22,9 @@ kubectl create secret generic azure-storage-connection-string \
 
 Keep credential values out of Helm values and source control.
 
-## Deployment values
+## Deployment
+
+### Deployment values
 
 Save as `azure-blob-values.yaml`, replacing the account label and container/prefix:
 
@@ -52,7 +54,7 @@ The chart constructs the advertised connector URL from its service name and port
 
 A fixed `DSXCONNECTOR_INSTANCE_ID` is suitable for this single-replica example. Do not scale multiple replicas with the same fixed instance ID. `workers` controls processes per pod, not the number of protected scopes.
 
-## Install
+### Install
 
 The repository chart is version `2.0.2`. The OCI chart name is **azure-blob-storage-connector-chart**:
 
@@ -69,7 +71,9 @@ kubectl logs deployment/azure-blob-connector -n dsx-connect --tail=100
 
 Pin an approved published chart version; the image defaults to the chart's `appVersion`.
 
-## Discovery and current scan limitations
+## Discovery and protection
+
+### Discovery and current scan limitations
 
 The adapter exposes containers using the shared `bucket` asset type. Inventory discovery lists accessible containers; `configured_asset` exposes the configured container or container/prefix. Discovery and protection are separate decisions.
 
@@ -78,6 +82,31 @@ The current Azure adapter provides a configured-asset preview but does not imple
 Start with a deployment dedicated to the intended configured container/prefix, and keep its protected scope aligned with that configuration. Do not infer that every discovered container can be scanned correctly through the same deployment merely because discovery lists it. Validate reads and targets with a small detect-only scan before expanding coverage.
 
 In v2, the assigned protection profile supplies requested remediation actions. `DSXCONNECTOR_ITEM_ACTION` is a legacy/fallback default, not a substitute for reviewing the effective profile. Keep the initial profile detect-only and verify any intended move, tag, or delete behavior separately on disposable test content.
+
+### Deployment discovery filters
+
+Rules match container names and configured `container/prefix` assets within this account. Do not add the storage account name. Blob-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.
+
+## Monitoring
+
+### Monitoring and tuning
+
+Do not assume this chart enables Azure Event Grid monitoring. The adapter includes a generic webhook handler, but the current implementation does not establish a complete Event Grid subscription/validation flow. Provider event integration needs separate implementation and verification; discovery alone does not provide ongoing monitoring.
+
+`DSXCONNECTOR_SCAN_CONCURRENCY`, `DSXCONNECTOR_LIST_PAGE_SIZE`, and `DSXCONNECTOR_DOWNLOAD_MAX_CONCURRENCY` tune connector enumeration/enqueue or download behavior. They do not raise the console's 10,000-object submission limit. Tune against storage throttling, worker capacity, and scan outcomes.
+
+## Configuration reference
+
+| Setting | Purpose |
+| --- | --- |
+| `secrets.name` | Namespace-local Secret containing `AZURE_STORAGE_CONNECTION_STRING`. |
+| `DSXCONNECTOR_ASSET` | Configured container or `container/prefix`; keep protected scope aligned with it. |
+| `DSXCONNECTOR_PLATFORM` | `azure_blob_storage`. |
+| `DSXCONNECTOR_PLATFORM_KEY` | Stable account/boundary label, not an authorization grant. |
+| `service.port` | Connector listen/Service port; use an unprivileged port where cluster policy requires it. |
+| `workers` / `replicaCount` | Processes/pods; extra replicas do not establish coordinated enumeration or event handling. |
+
+See [common registration settings](index.md#dsx-connect-2-registration) for API URLs, identity, and enrollment.
 
 ## Verification
 
@@ -100,13 +129,7 @@ curl --fail http://127.0.0.1:8610/azure-blob-storage-connector/readyz
 
 Liveness only confirms the process responds. Readiness and repository checks do not prove that every blob is readable or remediation is authorized. Follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for scan confirmation and View/Cancel controls.
 
-## Monitoring and tuning
-
-Do not assume this chart enables Azure Event Grid monitoring. The adapter includes a generic webhook handler, but the current implementation does not establish a complete Event Grid subscription/validation flow. Provider event integration needs separate implementation and verification; discovery alone does not provide ongoing monitoring.
-
-`DSXCONNECTOR_SCAN_CONCURRENCY`, `DSXCONNECTOR_LIST_PAGE_SIZE`, and `DSXCONNECTOR_DOWNLOAD_MAX_CONCURRENCY` tune connector enumeration/enqueue or download behavior. They do not raise the console's 10,000-object submission limit. Tune against storage throttling, worker capacity, and scan outcomes.
-
-## Troubleshooting and removal
+## Troubleshooting
 
 | Symptom | Check |
 | --- | --- |
@@ -117,6 +140,10 @@ Do not assume this chart enables Azure Event Grid monitoring. The adapter includ
 | Count unavailable | Expected with this adapter's current lack of scope-aware object listing. |
 | No continuous monitoring | An event subscription is not configured by this chart; see the monitoring limitation above. |
 
+## Upgrade and removal
+
+Upgrade through the same Helm/GitOps workflow with a reviewed chart and image version. Preserve credentials, identity, and persistent state; validate a small scan after upgrade. Uninstalling does not cancel queued scans or delete core history.
+
 Remove through Helm/GitOps:
 
 ```bash
@@ -124,7 +151,3 @@ helm uninstall azure-blob -n dsx-connect
 ```
 
 Registration history can remain after the workload stops. Cancel active scans separately when needed; uninstalling is not a scan cancellation request.
-
-## Deployment discovery filters
-
-Rules match container names and configured `container/prefix` assets within this account. Do not add the storage account name. Blob-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.

@@ -2,7 +2,7 @@
 
 Deployment discovery filters select which accessible resources a connector returns as assets. They do not grant or revoke access. Provider IAM, Graph grants, account permissions, and filesystem permissions determine what the connector can access.
 
-This implementation is in source and requires rebuilt connector images. Existing lab images do not contain it. [Protection filters](../../operations/protection-filters.md) are implemented separately in source; the legacy `DSXCONNECTOR_FILTER` setting retains its existing behavior.
+This implementation requires connector images containing the shared discovery matcher and provider path mappings. The earlier lab auth/inventory pilot tags do not establish that support, and a newer core image does not upgrade connector code. [Protection filters](../../operations/protection-filters.md) are a separate core/profile feature; the legacy `DSXCONNECTOR_FILTER` setting retains its existing behavior.
 
 ## Configure ordered rules
 

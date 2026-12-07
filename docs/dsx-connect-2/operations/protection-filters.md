@@ -2,7 +2,7 @@
 
 Protection profiles own file-selection rules. In the profile editor, use **Protection Filter → Include / exclude rules**. Applying the profile to an asset stores those rules with its protection configuration. No per-asset filter override or separate reusable “area” assignment is introduced.
 
-This implementation is in source and has been tested locally. Deploy the updated control plane and console together before using it in the lab. Existing connector images can deliver their normal file metadata; connectors that cannot provide a relative filename/path cannot support nonempty protection rules.
+Core release `2.0.45` includes this implementation. Deploy its matching API, console, and workers together; older lab source overlays can hide newer controls or backend behavior. Existing connector images can deliver their normal file metadata; connectors that cannot provide a relative filename/path cannot support nonempty protection rules.
 
 ## Rule semantics
 

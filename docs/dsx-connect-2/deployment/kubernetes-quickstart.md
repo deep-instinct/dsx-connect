@@ -38,7 +38,7 @@ For Kubernetes installation guidance, see [Kubernetes Installation](../../refere
 ```bash
 export NAMESPACE=dsx-connect
 export RELEASE=dsx-connect
-export DSX_CONNECT_VERSION=2.0.20
+export DSX_CONNECT_VERSION=2.0.45
 export FILESYSTEM_CONNECTOR_VERSION=2.0.8
 export CLUSTER_HOST_IP=10.2.4.103
 export DSX_CONNECT_HOST="dsx-connect.${CLUSTER_HOST_IP}.nip.io"
@@ -382,8 +382,7 @@ EOF
 This mounts the k3s node path `$HOST_SCAN_PATH` into the connector pod at `/app/scan_folder`.
 Keep `DSXCONNECTOR_ASSET` set to `/app/scan_folder`; do not set it to the host path or PVC name.
 
-In **Assets > Protected**, `configured_asset` shows the mounted root.
-`inventory_enumeration` shows first-level folders under that root, which are the usual protection candidates.
+In **Assets > Protected Assets**, discover the mounted root or first-level folders as protection candidates. `configured_asset` and `inventory_enumeration` are API discovery sources; the current console does not expose a Source selector.
 Files directly under the root are scan objects, not assets.
 
 Install the connector:
@@ -455,13 +454,13 @@ You should see:
 
 * DSXA scanner status in the top row
 * Filesystem connector under **Assets > Connectors**
-* The filesystem asset under **Assets > Protected**
+* The filesystem asset under **Assets > Protected Assets**
 
 ## 8) Enable Protection and Run a Scan
 
 In the Operator Console:
 
-1. Go to **Assets > Protected**.
+1. Go to **Assets > Protected Assets**.
 2. Select the Filesystem connector.
 3. Find the filesystem asset.
 4. Enable protection with the default protection profile.

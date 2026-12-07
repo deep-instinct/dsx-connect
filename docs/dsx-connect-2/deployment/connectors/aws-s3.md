@@ -10,7 +10,7 @@ DSX-Connect scan workers read object content through the connector's proxy endpo
 
 ---
 
-## Prerequisites
+## Prerequisites and access
 
 * A running DSX-Connect 2 deployment. See [Deploying DSX-Connect Core](../kubernetes.md).
 * An AWS IAM user or role with access to the buckets you want to protect.
@@ -56,21 +56,14 @@ A scan-only policy for specific buckets:
 ```
 
 Add the remediation actions to the object statement for buckets where DSX-Connect may move, tag, or delete objects.
-Without `s3:ListAllMyBuckets`, discovery reports `permission_denied`; you can still protect a bucket set in `DSXCONNECTOR_ASSET`.
+Without `s3:ListAllMyBuckets`, account-wide discovery reports `permission_denied`; use a configured bucket boundary where supported and verify listing/content reads separately.
 
----
+## Deployment
 
-## Full Scan and Monitoring Guidance
-
-Full scans establish baseline coverage across a bucket or prefix.
-Because the bucket stays live during scanning, treat a full scan as best-effort enumeration rather than a point-in-time snapshot.
-
-S3 event notifications keep coverage current by triggering scans for new and overwritten objects.
-Run full scans during quieter periods where possible, and keep monitoring enabled for steady-state protection.
-
----
-
-## Deploy
+```bash
+export NAMESPACE=dsx-connect
+export S3_VERSION=0.5.60
+```
 
 ### Create the AWS credentials Secret
 
@@ -78,6 +71,7 @@ The chart expects a Secret named `aws-credentials` by default, with keys `AWS_AC
 
 ```bash
 export NAMESPACE=dsx-connect
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
 kubectl create secret generic aws-credentials \
   --namespace "$NAMESPACE" \
@@ -102,7 +96,7 @@ envSecretRefs:
 ```
 
 Session tokens expire, so temporary credentials suit short tests only.
-Long-running deployments need a credential that does not expire, or a process that refreshes the Secret and restarts the connector.
+Long-running deployments should use a refreshable credential provider or a managed rotation process. The SDK supports role-based refresh, but this chart unconditionally projects access-key fields from `secrets.name`; it does not provide a complete keyless EKS service-account configuration. Do not assume that SDK support alone makes the chart keyless. See [Boto3 credential providers](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html).
 
 ### Install
 
@@ -113,6 +107,7 @@ Long-running deployments need a credential that does not expire, or a process th
     ```bash
     export NAMESPACE=dsx-connect
     export S3_VERSION=0.5.60
+    kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
     helm upgrade --install s3 \
       oci://registry-1.docker.io/dsxconnect/aws-s3-connector-chart \
@@ -123,6 +118,7 @@ Long-running deployments need a credential that does not expire, or a process th
       --set-string env.DSXCONNECTOR_DSX_CONNECT_URL=http://dsx-connect-api:8091 \
       --set-string env.DSXCONNECTOR_INSTANCE_ID=s3-local-1 \
       --set-string env.DSXCONNECTOR_PLATFORM=s3 \
+      --set-string env.DSXCONNECTOR_MONITOR=false \
       --set-string env.DSXCONNECTOR_PLATFORM_KEY=demo-aws-account \
       --set secrets.name=aws-credentials
     ```
@@ -179,9 +175,35 @@ The chart uses `service.port` for the listen port, container port, Service port,
 If the connector first registered on port 80 and was then moved, DSX-Connect 2.0.34 and later refresh the stored connector address automatically.
 On earlier versions, update the integration's `config.reader.proxy` and `config.delivery.proxy` URLs, or scan reads time out against the old port.
 
----
+## Discovery and protection
 
-## Monitoring with S3 Event Notifications
+### Baseline coverage
+
+A full scan enumerates a live repository; it is not a point-in-time snapshot. Start with a small detect-only scan, inspect its completed results, then configure and validate the adapter's monitoring path. A discovery row or queued event alone does not prove content has been scanned.
+
+### Platform Identity and Repository Scope
+
+* `DSXCONNECTOR_PLATFORM` identifies the connector type. For this connector it is always `s3`.
+* `DSXCONNECTOR_PLATFORM_KEY` is a stable, operator-chosen key for the boundary this connector represents, such as an AWS account ID, organization, environment, or lab name. It groups the connector in DSX-Connect 2. It does not grant access; access comes from the AWS credentials and IAM.
+* Protected scopes in DSX-Connect 2 select the buckets or prefixes to protect.
+* `DSXCONNECTOR_ASSET` is an optional `bucket` or `bucket/prefix`. It restricts webhook events to that location and provides the `configured_asset` discovery source, which is useful for single-bucket labs or when `s3:ListAllMyBuckets` is not granted.
+
+Connectors with the same `DSXCONNECTOR_PLATFORM` and `DSXCONNECTOR_PLATFORM_KEY` share one integration in DSX-Connect 2.
+Give connectors for different AWS accounts different platform keys.
+
+### Operate protected assets
+
+After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
+
+### Deployment discovery filters
+
+Rules match bucket names and configured `bucket/prefix` assets, without an `s3://` prefix. Listing permissions are still required. Object-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.
+
+## Monitoring
+
+### Monitoring with S3 Event Notifications
+
+Configure `DSXCONNECTOR_MONITOR: "true"` when enabling monitoring so the connector advertises the capability, then enable monitoring for the protected asset in the console. The webhook path remains externally driven: stopping provider delivery or restricting its bucket/prefix is necessary to stop incoming events reliably. The current handler does not query per-scope monitor state before forwarding a notification.
 
 The connector exposes a webhook that accepts S3 event notifications:
 
@@ -225,21 +247,9 @@ DSX-Connect 2 attributes an event to a protected scope when the object falls ins
 Events for buckets without a protected scope are still scanned, without scope attribution.
 Control which buckets are monitored by choosing where you add event notifications in AWS, or pin the connector to a single bucket with `DSXCONNECTOR_ASSET`.
 
----
+## Configuration reference
 
-## Platform Identity and Repository Scope
-
-* `DSXCONNECTOR_PLATFORM` identifies the connector type. For this connector it is always `s3`.
-* `DSXCONNECTOR_PLATFORM_KEY` is a stable, operator-chosen key for the boundary this connector represents, such as an AWS account ID, organization, environment, or lab name. It groups the connector in DSX-Connect 2. It does not grant access; access comes from the AWS credentials and IAM.
-* Protected scopes in DSX-Connect 2 select the buckets or prefixes to protect.
-* `DSXCONNECTOR_ASSET` is an optional `bucket` or `bucket/prefix`. It restricts webhook events to that location and provides the `configured_asset` discovery source, which is useful for single-bucket labs or when `s3:ListAllMyBuckets` is not granted.
-
-Connectors with the same `DSXCONNECTOR_PLATFORM` and `DSXCONNECTOR_PLATFORM_KEY` share one integration in DSX-Connect 2.
-Give connectors for different AWS accounts different platform keys.
-
----
-
-## S3-Compatible Storage
+### S3-Compatible Storage
 
 To use an S3-compatible service such as MinIO, point the connector at its endpoint:
 
@@ -252,9 +262,9 @@ env:
 
 The credentials Secret holds the service's access key and secret key.
 
----
+The published chart example pins `0.5.60`. The checkout's AWS chart is `2.0.0`, which was not present in the OCI registry during the December 7 documentation audit. Do not substitute that source version in an OCI install until it has been published. New shared-auth and discovery-filter code may require a separately rebuilt image.
 
-## Key Settings
+### Key Settings
 
 | Key | Description |
 | --- | --- |
@@ -265,7 +275,7 @@ The credentials Secret holds the service's access key and secret key.
 | `env.DSXCONNECTOR_PLATFORM` | Connector type. Use `"s3"`. |
 | `env.DSXCONNECTOR_PLATFORM_KEY` | Stable key for the AWS account or boundary this connector represents. |
 | `env.DSXCONNECTOR_ASSET` | Optional `bucket` or `bucket/prefix`. Restricts webhook events and provides the configured-asset discovery source. |
-| `env.DSXCONNECTOR_FILTER` | Optional rsync-style include/exclude filter relative to `DSXCONNECTOR_ASSET`. |
+| `env.DSXCONNECTOR_FILTER` | Optional legacy include/exclude filter relative to `DSXCONNECTOR_ASSET`; its grouped include/exclude semantics differ from the ordered v2 discovery/protection rules. |
 | `env.DSXCONNECTOR_S3_ENDPOINT_URL` | Optional endpoint for S3-compatible storage. |
 | `env.DSXCONNECTOR_S3_ENDPOINT_VERIFY` | TLS verification for the custom endpoint. Default `true`. |
 | `secrets.name` | Secret with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Default `aws-credentials`. |
@@ -273,14 +283,14 @@ The credentials Secret holds the service's access key and secret key.
 | `service.port` | Listen and Service port. Default `80`; use `8080` on OpenShift. |
 | `replicaCount` | Connector pods. Extra replicas serve concurrent reads; they do not parallelize enumeration. |
 
-## Legacy and Fallback Settings
+### Legacy and Fallback Settings
 
 `DSXCONNECTOR_ITEM_ACTION` (`nothing`, `delete`, `tag`, `move`, `move_tag`) and `DSXCONNECTOR_ITEM_ACTION_MOVE_METAINFO` are connector-level remediation defaults from DSX-Connect 1.x.
 In DSX-Connect 2, protection profiles send the requested action with each remediation; the connector uses these values only when no action is requested.
 
----
+## Verification
 
-## Verify Registration
+### Verify Registration
 
 ```bash
 kubectl get pods -n dsx-connect
@@ -290,15 +300,11 @@ kubectl logs -n dsx-connect deploy/s3-aws-s3-connector-chart
 A healthy start logs a `Registered connector with ... control plane` message followed by `Connector is READY`.
 
 In the Operator Console, the connector appears under **Assets > Connectors**.
-Under **Assets > Protected**, set the coverage filter to **All** or **Unprotected** to see discovered buckets, then protect the buckets you want scanned.
+Under **Assets > Protected Assets**, set the coverage filter to **All** or **Unprotected** to see discovered buckets, then protect the buckets you want scanned.
 
-## Tear Down
+## Troubleshooting
 
-```bash
-helm uninstall s3 -n dsx-connect
-```
-
-## Common Issues
+### Common Issues
 
 | Symptom | Likely cause | Check |
 | --- | --- | --- |
@@ -312,10 +318,12 @@ helm uninstall s3 -n dsx-connect
 
 For failed scan items and dead letter queues, see [Failed Scans and Dead Letter Queues](../../../operations/dead-letter-queues.md).
 
-## Operate protected assets
+## Upgrade and removal
 
-After deployment, follow [Operating connectors and scans](../../operations/connectors-and-scans.md) for discovery, protection profiles, object-count previews, the console submission limit, and View/Cancel controls. Connector lifecycle and monitoring settings remain managed through Helm/GitOps.
+Upgrade through the same Helm/GitOps workflow with a reviewed chart and image version. Preserve credentials, identity, and persistent state; validate a small scan after upgrade. Uninstalling does not cancel queued scans or delete core history.
 
-## Deployment discovery filters
+### Tear Down
 
-Rules match bucket names and configured `bucket/prefix` assets, without an `s3://` prefix. Listing permissions are still required. Object-key filtering is separate. Configure `DSXCONNECTOR_DISCOVERY_FILTER` using the ordered rules in [Discovery filters](discovery-filters.md), including its source/image availability and per-connector limits.
+```bash
+helm uninstall s3 -n dsx-connect
+```

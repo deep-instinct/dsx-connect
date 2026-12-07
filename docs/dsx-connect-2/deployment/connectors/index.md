@@ -4,20 +4,30 @@ Connectors provide repository access, discovery, reads, and any supported monito
 
 ## Choose a connector
 
-| Connector | Deployment guide | Notes |
+| Connector | Deployment guide | Deployment boundary |
 | --- | --- | --- |
-| Google Cloud Storage | [GCS](google-cloud-storage.md) | JSON-key and GKE workload identity examples; Pub/Sub monitoring. |
-| Filesystem | [Filesystem](filesystem.md) | Mounted storage, filesystem events, and polling options. |
-| AWS S3 | [AWS S3](aws-s3.md) | Credentials, S3-compatible endpoints, and event notifications. |
-| Azure Blob Storage | [Azure Blob Storage](azure-blob-storage.md) | Connection-string deployment and configured-container limitations. |
-| SharePoint | [SharePoint](sharepoint.md) | Tenant or explicit-site discovery; source implementation and validation limits documented. |
-| Atlassian Jira Cloud | [Jira](jira.md) | Read-only attachments, polling checkpoints, and explicit demo/production settings. |
+| Atlassian Jira Cloud | [Jira](jira.md) | Read-only attachments; scoped polling with persistent checkpoints. |
+| AWS S3 | [AWS S3](aws-s3.md) | Published `0.5.60` example; source chart `2.0.0` is not published. External notification forwarding needs separate setup. |
+| Azure Blob Storage | [Azure Blob](azure-blob-storage.md) | Published `2.0.2`; keep the configured container/prefix aligned with protected scope. Event Grid is not a complete supported flow. |
+| Filesystem | [Filesystem](filesystem.md) | Published `2.0.8`; mounted root, OS permissions, and storage-specific events/polling. |
+| Google Cloud Storage | [GCS](google-cloud-storage.md) | Published `2.0.12`; broad discovery and configured-bucket Pub/Sub monitoring are different boundaries. |
+| SharePoint | [SharePoint](sharepoint.md) | Local chart plus tested image; tenant/selected-site library discovery and protected-scope delta polling. |
 
 [SharePoint](sharepoint.md) now has source support for tenant site/library/folder discovery and explicit-site discovery for restricted identities. The tenant-discovery image is deployed in the lab; see the SharePoint guide for its tag and remaining validation. OneDrive retains its configured-user-drive boundary. Shared Graph code does not imply identical discovery or monitoring capabilities.
 
 Review [Credential visibility and permissions](credential-access.md) before provisioning any connector identity. Use [Discovery filters](discovery-filters.md) to select which accessible assets the connector returns; filters do not change provider permissions. Repository visibility and protected-scope selection are separate controls.
 
 M365 Mail and Salesforce also have source and charts in the repository. Their [legacy connector guides](../../../connectors/index.md) are not a statement of verified DSX-Connect 2 support.
+
+## Read a deployment guide
+
+Each provider guide follows the same path: **Prerequisites and access → Deployment → Discovery and protection → Monitoring → Configuration reference → Verification → Troubleshooting → Upgrade and removal**. Storage-specific filesystem examples are linked separately so the main install path stays short.
+
+Chart versions and image versions are independent. The availability above was checked against the OCI registry on December 7, 2026. Source features and a repository version bump do not imply a published release or a deployed feature. Confirm image support before using newer discovery/protection filter settings.
+
+## Version scope
+
+These guides describe the reviewed connector implementation and identify published chart examples separately. Core `2.0.45` is published, while some console changes and connector features in this checkout were added afterward or are carried by lab overlays. Do not assume a stock release includes every control shown in a current lab console. Check release notes and validate the exact chart/image combination before rollout.
 
 ## Prepare the deployment
 
@@ -28,12 +38,12 @@ M365 Mail and Salesforce also have source and charts in the repository. Their [l
 5. Configure network access from the connector to the repository and DSX-Connect, and from DSX-Connect to the connector's advertised URL. Configure TLS and authentication for the target environment.
 6. Review and version-control the non-secret Helm values. Pin an approved chart version; its default image tag comes from `appVersion` unless overridden.
 
-The current repository control-plane chart is `2.0.42`. The example below pins that version; use an approved published version for your environment rather than assuming connector and control-plane versions match.
+The current repository control-plane chart is `2.0.45`. The example below pins that version; use an approved published version for your environment rather than assuming connector and control-plane versions match.
 
 ```bash
 helm upgrade --install dsx-connect \
   oci://registry-1.docker.io/dsxconnect/dsx-connect-chart \
-  --version 2.0.42 \
+  --version 2.0.45 \
   --namespace dsx-connect \
   --create-namespace \
   -f dsx-connect-values.yaml
@@ -59,7 +69,7 @@ These service URLs assume the same namespace and the standard API service name. 
 | Setting | Meaning |
 | --- | --- |
 | `DSXCONNECTOR_INSTANCE_ID` | Stable runtime instance identity. Changing it creates another instance record. Do not reuse one fixed ID across concurrent replicas. |
-| `DSXCONNECTOR_PLATFORM` | Adapter type, such as `gcs`, `aws_s3`, `azure_blob_storage`, `filesystem`, or `jira`. |
+| `DSXCONNECTOR_PLATFORM` | Adapter type, such as `gcs`, `s3`, `azure_blob_storage`, `filesystem`, or `jira`. |
 | `DSXCONNECTOR_PLATFORM_KEY` | Stable, operator-chosen account/project/tenant/host boundary. Instances with the same platform and platform key share an integration. This label grants no repository access. |
 
 Authentication and IAM determine repository access. Protected scopes determine the targets selected in DSX-Connect. Neither the platform key nor registration alone establishes protection.
@@ -72,7 +82,7 @@ Authentication and IAM determine repository access. Protected scopes determine t
 | Registration and heartbeats | DSX-Connect can identify the instance and receive its health reports. | Registration flags, API address, authentication, DNS, and network policy. |
 | Repository check and discovery | The connector can access the configured repository and list supported assets. | Credentials, permissions, configured scope, and discovery source. |
 | Small detect-only scan | Enumeration, content reads, scanner access, and result reporting work together. | Job/item failure details, reader configuration, and repository read permissions. |
-| Monitoring, if configured | A subsequent eligible change creates work for an enabled protected scope. | Provider event delivery or polling/checkpoints; monitoring is a separate deployment option. |
+| Monitoring, if configured | A subsequent eligible change creates the expected completed scan job; the adapter may monitor a configured root/bucket rather than consult per-scope state on every event. | Provider event delivery or polling/checkpoints; monitoring is a separate deployment option. |
 | Remediation, if required | The intended action works on an explicitly selected test object. | Supported actions, profile configuration, and repository write permissions. |
 
 Registration or a green liveness probe is not proof that every operation or asset is accessible. Jira is read-only; do not attempt remediation validation for it.

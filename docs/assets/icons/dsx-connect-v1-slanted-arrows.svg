@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 90" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 76" role="img" aria-labelledby="title desc">
   <title id="title">DSX-Connect opposing arrows with slanted tails</title>
   <desc id="desc">Large, closely spaced lime opposing arrows. The upper arrow points left with a tail cut from top right to bottom left at 45 degrees. The lower arrow points right with a parallel tail cut from northeast to southwest.</desc>
   <g fill="#deff5b">
-    <path d="M2 27 45 4V16H88L66 38H45V50Z"/>
-    <path d="M62 52H83V40L126 63 83 86V74H40Z"/>
+    <path d="M1 25 47 1V13H92L68 37H47V49Z"/>
+    <path d="M60 39H81V27L127 51 81 75V63H36Z"/>
   </g>
 </svg>

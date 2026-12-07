@@ -126,6 +126,7 @@ nav:
 
   - Deployment:
       - Overview: dsx-connect-2/deployment/index.md
+      - Resource Recommendations: dsx-connect-2/deployment/resource-recommendations.md
       - DSX-Connect Core: dsx-connect-2/deployment/kubernetes.md
       - PostgreSQL and RabbitMQ: dsx-connect-2/deployment/postgres-rabbitmq.md
       - Connectors:

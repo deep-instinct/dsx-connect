@@ -15,17 +15,9 @@ This guide focuses on standard Kubernetes deployment with `kubectl` and Helm.
 For customer environments that cannot run Helm in production, render the same charts to YAML and apply them with `kubectl`.
 See [Static Kubernetes Manifests](static-manifests.md).
 
-## Plan scan capacity before deployment
+## Plan capacity first
 
-Choose CPU/memory requests and limits for DSXA and scan workers before enabling scans or monitoring. Leave node capacity for Kubernetes, PostgreSQL, RabbitMQ, connectors, and operating-system services. A container limit bounds that container; exceeding memory can terminate it and interrupt work. It does not replace concurrency control.
-
-Configure scan resources with `workers.scan.resources`. The chart starts with a 250m CPU / 256Mi memory request and a 1 CPU / 1Gi memory limit per scan pod; these are starting values, not measured production sizing. Other worker roles accept their own `resources` block. Configure DSXA resources separately in its deployment. The lab uses a 1 CPU / 2Gi request and 4 CPU / 8Gi limit for DSXA; see `deploy/lab/dsxa-scanner-resources-patch.yaml` in the repository. Test representative file types and sizes before increasing load.
-
-Budget total upload concurrency across **all** scan replicas and other DSXA clients. Tune `workers.scan.replicaCount`, `--prefetch-count`, and `--scan-batch-concurrency` together. Leave DSXA HTTP worker capacity for health/configuration requests: slow streamed uploads can occupy workers even when CPU use is low. The lab starts with one concurrent upload per scan pod. Do not assume adding replicas increases sustainable throughput.
-
-Set `DSX_CONNECT_V2_SCANNER__MAX_FILE_SIZE_BYTES` to the intended supported size ceiling (default 2147483648 bytes / 2 GiB), considering DSXA policy and transport constraints. Workers reject known oversized files with `content_too_large` before reading when size metadata is supplied, and check acquired content length/local file size before scanning. This is a recorded rejection, not a clean scan or deletion of the source file. Missing or inaccurate remote size metadata requires additional streaming safeguards; it must not be treated as proof the file fits. Automatic policy-limit synchronization and a dedicated large-file `/scan/by_path` queue remain future work.
-
-Budget temporary storage and repository transfer time as well as RAM. Local readers, staging, image storage, logs, and future path-based scanning can consume node disk. Monitor free space, queue age, upload duration, throttling, OOM events, and DSXA health under load. Container limits do not reserve disk space or guarantee health responsiveness. Start with a small approved scan before enabling broad monitoring.
+Use [Resource recommendations](resource-recommendations.md) to budget the core services, connectors, scanner, and storage before enabling scans. Start with one scan worker and one concurrent upload, apply CPU/memory boundaries, and validate with representative files before increasing concurrency. The guide includes a supported scan-worker Helm overlay and explains which resource settings require separate manifests.
 
 ## Prerequisites
 
@@ -49,14 +41,14 @@ The examples use:
 | --- | --- |
 | Helm release | `dsx-connect` |
 | Namespace | `dsx-connect` |
-| Chart version | `2.0.20` |
+| Chart version | `2.0.45` |
 
 Set these variables once for the shell session:
 
 ```bash
 export RELEASE=dsx-connect
 export NAMESPACE=dsx-connect
-export DSX_CONNECT_VERSION=2.0.20
+export DSX_CONNECT_VERSION=2.0.45
 ```
 
 When examples show a release name or namespace, they use these values.
@@ -65,8 +57,8 @@ When examples show a release name or namespace, they use these values.
 
 DSX-Connect 2 release builds publish both:
 
-* a container image, such as `dsxconnect/dsx-connect:2.0.20`
-* an OCI Helm chart, such as `dsxconnect/dsx-connect-chart --version 2.0.20`
+* a container image, such as `dsxconnect/dsx-connect:2.0.45`
+* an OCI Helm chart, such as `dsxconnect/dsx-connect-chart --version 2.0.45`
 
 The chart `appVersion` is intended to match the DSX-Connect image version for release builds.
 If you deploy a released chart without overriding `image.tag`, the chart uses the matching released image tag.
@@ -541,7 +533,7 @@ ingress:
 Update the pinned chart version and run Helm again:
 
 ```bash
-export DSX_CONNECT_VERSION=2.0.20
+export DSX_CONNECT_VERSION=2.0.45
 
 helm upgrade --install "$RELEASE" \
   oci://registry-1.docker.io/dsxconnect/dsx-connect-chart \

@@ -55,7 +55,6 @@ Use an existing PVC exposing the intended data, or follow [Filesystem storage se
       --set-string env.DSXCONNECTOR_REGISTER_WITH_CORE=false \
       --set-string env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE=true \
       --set-string env.DSXCONNECTOR_DSX_CONNECT_URL=http://dsx-connect-api:8091 \
-      --set-string env.DSXCONNECTOR_DSX_CONNECT_V2_URL=http://dsx-connect-api:8091 \
       --set-string env.DSXCONNECTOR_INSTANCE_ID=filesystem-local-1 \
       --set-string env.DSXCONNECTOR_PLATFORM=filesystem \
       --set-string env.DSXCONNECTOR_PLATFORM_KEY=local-kubernetes \
@@ -93,7 +92,6 @@ Use an existing PVC exposing the intended data, or follow [Filesystem storage se
       DSXCONNECTOR_REGISTER_WITH_CORE: "false"
       DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
       DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-      DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
       DSXCONNECTOR_INSTANCE_ID: "filesystem-local-1"
       DSXCONNECTOR_PLATFORM: "filesystem"
       DSXCONNECTOR_PLATFORM_KEY: "local-kubernetes"
@@ -190,16 +188,9 @@ Required pattern:
 * Configure destination storage with `quarantineVolume.existingClaim` or `quarantineVolume.hostPath`.
 * Keep `env.DSXCONNECTOR_ITEM_ACTION_MOVE_METAINFO` aligned to `quarantineVolume.mountPath`, default `/app/quarantine`.
 
-### DSX-Connect 2 Registration
+### Shared registration and identity
 
-| Key | Description |
-| --- | --- |
-| `env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE` | Must be `"true"` for DSX-Connect 2 registration. |
-| `env.DSXCONNECTOR_REGISTER_WITH_CORE` | Usually `"false"` for DSX-Connect 2-only deployments. |
-| `env.DSXCONNECTOR_DSX_CONNECT_V2_URL` | DSX-Connect 2 API URL. In-cluster default is `http://dsx-connect-api:8091`. |
-| `env.DSXCONNECTOR_INSTANCE_ID` | Stable connector instance ID. |
-| `env.DSXCONNECTOR_PLATFORM` | Use `"filesystem"`. |
-| `env.DSXCONNECTOR_PLATFORM_KEY` | Host, cluster, tenant, or other boundary represented by this connector. |
+Use [General connector configuration](general.md) for registration flags, API URLs, instance IDs, and integration grouping. Set `DSXCONNECTOR_PLATFORM` to `"filesystem"` and choose a platform key identifying this mounted repository, such as `prod-cluster-a/shared-documents`. Separate mounts with different contents should have distinct keys; the key does not grant filesystem access.
 
 ### Operate protected assets
 
@@ -308,7 +299,7 @@ When the connector stops heartbeating, the console shows it as offline after its
 | --- | --- | --- |
 | Connector pod is `ImagePullBackOff` | Cluster cannot pull the image | Verify registry, tag, pull secret, and `image.pullPolicy` |
 | Filesystem pod has `FailedMount` | PVC, hostPath, or storage class is wrong | `kubectl describe pod -n dsx-connect` |
-| Connector starts but does not register | Control plane URL is wrong or API is unavailable | Check `DSXCONNECTOR_DSX_CONNECT_V2_URL` and API service |
+| Connector starts but does not register | Control plane URL is wrong or API is unavailable | Check `DSXCONNECTOR_DSX_CONNECT_URL` and API service |
 | Connector registers but reads fail | Mounted path and `DSXCONNECTOR_ASSET` do not align | Check `scanVolume.mountPath` and `env.DSXCONNECTOR_ASSET` |
 | Monitoring misses changes | Filesystem events do not propagate through the mount | Enable `DSXCONNECTOR_MONITOR_FORCE_POLLING` |
 

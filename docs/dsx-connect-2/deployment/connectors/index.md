@@ -51,28 +51,7 @@ helm upgrade --install dsx-connect \
 
 ## DSX-Connect 2 registration
 
-Every connector values file should explicitly include the v2 registration settings:
-
-```yaml
-env:
-  DSXCONNECTOR_REGISTER_WITH_CORE: "false"
-  DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
-  DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_INSTANCE_ID: "connector-instance-1"
-  DSXCONNECTOR_PLATFORM: "<platform>"
-  DSXCONNECTOR_PLATFORM_KEY: "<operator-chosen-platform-boundary>"
-```
-
-These service URLs assume the same namespace and the standard API service name. Use a namespace-qualified service address for cross-namespace deployments. Each chart must also advertise a connector URL reachable by the control plane and scan workers; loopback addresses are not valid for communication between pods.
-
-| Setting | Meaning |
-| --- | --- |
-| `DSXCONNECTOR_INSTANCE_ID` | Stable runtime instance identity. Changing it creates another instance record. Do not reuse one fixed ID across concurrent replicas. |
-| `DSXCONNECTOR_PLATFORM` | Adapter type, such as `gcs`, `s3`, `azure_blob_storage`, `filesystem`, or `jira`. |
-| `DSXCONNECTOR_PLATFORM_KEY` | Stable, operator-chosen account/project/tenant/host boundary. Instances with the same platform and platform key share an integration. This label grants no repository access. |
-
-Authentication and IAM determine repository access. Protected scopes determine the targets selected in DSX-Connect. Neither the platform key nor registration alone establishes protection.
+See [General connector configuration](general.md) for the recommended v2 values, **legacy core versus control-plane registration**, API addresses, instance identity, platform identifiers, and platform keys. Start with that common configuration, then apply the provider-specific values in the deployment guide.
 
 ## Verify in stages
 

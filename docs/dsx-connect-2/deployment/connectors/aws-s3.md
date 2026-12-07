@@ -153,7 +153,7 @@ Long-running deployments should use a refreshable credential provider or a manag
     ```
 
 `DSXCONNECTOR_DSX_CONNECT_URL` is the DSX-Connect API URL used for registration and heartbeats.
-A separate DSX-Connect 2 URL can be set with `DSXCONNECTOR_DSX_CONNECT_V2_URL`; when it is unset, the connector uses `DSXCONNECTOR_DSX_CONNECT_URL`, so setting only that variable works across versions.
+Set `DSXCONNECTOR_DSX_CONNECT_URL` to the DSX-Connect API base URL for registration, heartbeats, and scan submission.
 
 `DSXCONNECTOR_ASSET` and `DSXCONNECTOR_FILTER` are intentionally omitted.
 Protected scopes in the control plane decide what gets scanned.
@@ -266,14 +266,10 @@ The published chart example pins `0.5.60`. The checkout's AWS chart is `2.0.0`, 
 
 ### Key Settings
 
+See [General connector configuration](general.md) for registration modes, API URLs, instance identity, and integration grouping. Use platform `"s3"` and a stable boundary key, for example `"aws-123456789012"`. Provider-specific settings follow.
+
 | Key | Description |
 | --- | --- |
-| `env.DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE` | Must be `"true"` for DSX-Connect 2 registration. |
-| `env.DSXCONNECTOR_REGISTER_WITH_CORE` | `"false"` for DSX-Connect 2-only deployments. |
-| `env.DSXCONNECTOR_DSX_CONNECT_URL` | DSX-Connect API URL. In-cluster default is `http://dsx-connect-api:8091`. |
-| `env.DSXCONNECTOR_INSTANCE_ID` | Stable identity for this connector instance. Changing it creates a separate connector record. |
-| `env.DSXCONNECTOR_PLATFORM` | Connector type. Use `"s3"`. |
-| `env.DSXCONNECTOR_PLATFORM_KEY` | Stable key for the AWS account or boundary this connector represents. |
 | `env.DSXCONNECTOR_ASSET` | Optional `bucket` or `bucket/prefix`. Restricts webhook events and provides the configured-asset discovery source. |
 | `env.DSXCONNECTOR_FILTER` | Optional legacy include/exclude filter relative to `DSXCONNECTOR_ASSET`; its grouped include/exclude semantics differ from the ordered v2 discovery/protection rules. |
 | `env.DSXCONNECTOR_S3_ENDPOINT_URL` | Optional endpoint for S3-compatible storage. |

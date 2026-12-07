@@ -42,7 +42,6 @@ env:
   DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
   DSXCONNECTOR_CONNECTOR_URL: "http://jira-connector:8680"
   DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
   DSXCONNECTOR_INSTANCE_ID: "jira-prod-1"
   DSXCONNECTOR_PLATFORM: "jira"
   DSXCONNECTOR_PLATFORM_KEY: "example-jira-site"
@@ -101,6 +100,8 @@ Jira search indexing can delay discovery. Monitoring does not intercept uploads 
 
 ## Configuration reference
 
+Start with [General connector configuration](general.md) for the shared v2 settings and identity rules. The values below are specific to this provider.
+
 | Setting | Purpose |
 | --- | --- |
 | `existingTokenSecret` | Secret holding the scoped API token under key `token`. |
@@ -111,7 +112,7 @@ Jira search indexing can delay discovery. Monitoring does not intercept uploads 
 | `DSXCONNECTOR_MONITOR` | Enables polling; protected scopes must also be enabled in monitor mode. |
 | `persistence.claimName` | PVC retaining monitoring checkpoints. |
 
-See [common registration settings](index.md#dsx-connect-2-registration) for API URLs, identity, and enrollment.
+See [common registration settings](general.md) for API URLs, identity, and enrollment.
 
 ## Verification
 

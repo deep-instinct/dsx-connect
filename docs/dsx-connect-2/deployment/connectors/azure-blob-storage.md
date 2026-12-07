@@ -39,7 +39,6 @@ env:
   DSXCONNECTOR_REGISTER_WITH_CORE: "false"
   DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
   DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
   DSXCONNECTOR_INSTANCE_ID: "azure-blob-prod-1"
   DSXCONNECTOR_PLATFORM: "azure_blob_storage"
   DSXCONNECTOR_PLATFORM_KEY: "example-storage-account"
@@ -97,6 +96,8 @@ Do not assume this chart enables Azure Event Grid monitoring. The adapter includ
 
 ## Configuration reference
 
+Start with [General connector configuration](general.md) for the shared v2 settings and identity rules. The values below are specific to this provider.
+
 | Setting | Purpose |
 | --- | --- |
 | `secrets.name` | Namespace-local Secret containing `AZURE_STORAGE_CONNECTION_STRING`. |
@@ -106,7 +107,7 @@ Do not assume this chart enables Azure Event Grid monitoring. The adapter includ
 | `service.port` | Connector listen/Service port; use an unprivileged port where cluster policy requires it. |
 | `workers` / `replicaCount` | Processes/pods; extra replicas do not establish coordinated enumeration or event handling. |
 
-See [common registration settings](index.md#dsx-connect-2-registration) for API URLs, identity, and enrollment.
+See [common registration settings](general.md) for API URLs, identity, and enrollment.
 
 ## Verification
 

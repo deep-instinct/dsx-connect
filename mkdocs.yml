@@ -133,12 +133,12 @@ nav:
               - Discovery Filters: dsx-connect-2/deployment/connectors/discovery-filters.md
               - Protection Filters: dsx-connect-2/operations/protection-filters.md
           - Deploy a Connector:
-              - SharePoint: dsx-connect-2/deployment/connectors/sharepoint.md
-              - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
-              - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
+              - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
               - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
               - Azure Blob Storage: dsx-connect-2/deployment/connectors/azure-blob-storage.md
-              - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
+              - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
+              - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
+              - SharePoint: dsx-connect-2/deployment/connectors/sharepoint.md
       - Static Kubernetes Manifests: dsx-connect-2/deployment/static-manifests.md
 
   - Case Studies / Walkthroughs:

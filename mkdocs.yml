@@ -15,16 +15,13 @@ theme:
   logo: assets/dsx-connect-icon-white.svg
   favicon: assets/dsx-connect-icon-blue.svg
   features:
-    - navigation.indexes
     - navigation.tabs
     - navigation.tabs.sticky
-    - navigation.prune
     - navigation.instant
     - navigation.tracking
     - navigation.path
     - navigation.top
     - navigation.sections
-    - navigation.expand
     - header.social
     - content.code.copy
     - search.suggest
@@ -131,15 +128,17 @@ nav:
       - PostgreSQL and RabbitMQ: dsx-connect-2/deployment/postgres-rabbitmq.md
       - Connectors:
           - Overview: dsx-connect-2/deployment/connectors/index.md
-          - Credential Visibility and Permissions: dsx-connect-2/deployment/connectors/credential-access.md
-          - Discovery Filters: dsx-connect-2/deployment/connectors/discovery-filters.md
-          - Protection Filters: dsx-connect-2/operations/protection-filters.md
-          - SharePoint: dsx-connect-2/deployment/connectors/sharepoint.md
-          - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
-          - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
-          - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
-          - Azure Blob Storage: dsx-connect-2/deployment/connectors/azure-blob-storage.md
-          - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
+          - Configuration:
+              - Credential Visibility and Permissions: dsx-connect-2/deployment/connectors/credential-access.md
+              - Discovery Filters: dsx-connect-2/deployment/connectors/discovery-filters.md
+              - Protection Filters: dsx-connect-2/operations/protection-filters.md
+          - Deploy a Connector:
+              - SharePoint: dsx-connect-2/deployment/connectors/sharepoint.md
+              - Google Cloud Storage: dsx-connect-2/deployment/connectors/google-cloud-storage.md
+              - Filesystem: dsx-connect-2/deployment/connectors/filesystem.md
+              - AWS S3: dsx-connect-2/deployment/connectors/aws-s3.md
+              - Azure Blob Storage: dsx-connect-2/deployment/connectors/azure-blob-storage.md
+              - Atlassian Jira: dsx-connect-2/deployment/connectors/jira.md
       - Static Kubernetes Manifests: dsx-connect-2/deployment/static-manifests.md
 
   - Case Studies / Walkthroughs:

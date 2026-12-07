@@ -54,7 +54,6 @@ env:
   DSXCONNECTOR_REGISTER_WITH_CORE: "false"
   DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
   DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
   DSXCONNECTOR_PLATFORM: "sharepoint"
   DSXCONNECTOR_PLATFORM_KEY: "<tenant-id>/sharepoint"
   DSXCONNECTOR_INSTANCE_ID: "sharepoint-1"
@@ -68,7 +67,7 @@ env:
   DSXCONNECTOR_MONITOR: "false"
 ```
 
-Follow the [common registration guidance](index.md#dsx-connect-2-registration) for enrollment authentication, networking, and stable integration identities. Use a separate platform key when deployments should appear as separate integrations. A platform key is a label, not an access grant.
+Follow the [common registration guidance](general.md) for enrollment authentication, networking, and stable integration identities. Use a separate platform key when deployments should appear as separate integrations. A platform key is a label, not an access grant.
 
 Save the values as `sharepoint-values.yaml`. Replace `<tested-image-containing-tenant-inventory>` with an image approved for your environment; do not leave the placeholder unchanged. For a lab trial of the implementation described here, the explicit lab tag is `0.3.51-tenant-auth-20261203`.
 
@@ -104,6 +103,8 @@ The first delta checkpoint establishes a baseline without scanning historical fi
 Tenant remediation is disabled. The default `configured` inventory mode retains the older single-library configuration using `SP_SITE_PATH`, optional `SP_DRIVE_NAME`, and asset/filter settings; it does not provide tenant discovery. OneDrive currently retains its configured-user-drive boundary.
 
 ## Configuration reference
+
+Start with [General connector configuration](general.md) for the shared v2 settings and identity rules. The values below are specific to this provider.
 
 | Setting | Purpose |
 | --- | --- |

@@ -26,7 +26,7 @@ as a successful scanner verdict.
 
 - GCS's old `REGISTER_WITH_NG_CONTROL_PLANE`, `DSX_CONNECT_NG_URL`, `NG_PLATFORM`,
   and `NG_PLATFORM_KEY` environment settings no longer enabled registration. Current
-  names were added through Helm: `REGISTER_WITH_CONTROL_PLANE`, `DSX_CONNECT_V2_URL`,
+  names were added through Helm: `REGISTER_WITH_CONTROL_PLANE`, `DSX_CONNECT_URL`,
   `PLATFORM`, and `PLATFORM_KEY` (all prefixed `DSXCONNECTOR_`). Instance `gcs-local-1`
   and platform key `demo-project` were retained. Its heartbeat recovered.
 - Scan workers still sent global protected entity `65`, from the previous DSXA

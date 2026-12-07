@@ -294,6 +294,12 @@ http://127.0.0.1:8091/api/v1/ui/
 The connector should appear under **Assets > Connectors**.
 When the connector stops heartbeating, the console shows it as offline after its lease expires.
 
+1. Check the rollout, logs, expected connector identity, and registration under **Assets > Connectors**.
+2. Discover the intended bucket/folder and confirm the credential or mount boundary.
+3. Protect a small asset with a detect-only profile and run **Start Full Scan**.
+4. Verify its target, file reads, completed job, and findings in **Scan Results**.
+5. For monitoring, create or modify one harmless test file inside the configured event boundary and verify a new completed job. Review the adapter-specific monitoring limits above.
+
 ## Troubleshooting
 
 ### Common Issues

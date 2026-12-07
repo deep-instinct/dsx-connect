@@ -259,7 +259,7 @@ The GCS connector has two related but separate concepts:
 `DSXCONNECTOR_PLATFORM_KEY` may be the real GCP project ID if the connector represents a project.
 It could also be a folder, organization, tenant, account label, lab name, or other stable boundary that makes sense operationally.
 It is not automatically read from the service-account JSON and does not grant GCS access.
-Actual bucket access comes from the mounted Google Cloud credential and IAM permissions.
+Actual bucket access comes from the configured Google Cloud identity and IAM permissions.
 
 ### Operate protected assets
 
@@ -329,7 +329,7 @@ To validate, upload one harmless, uniquely named file inside the configured buck
 | `env.DSXCONNECTOR_INSTANCE_ID` | Stable identity for this running connector instance. Changing it creates a separate connector record. |
 | `env.DSXCONNECTOR_PLATFORM` | Connector adapter type. Use `"gcs"`. |
 | `env.DSXCONNECTOR_PLATFORM_KEY` | Stable operator-chosen key for the platform boundary shown and routed by DSX-Connect 2. It may match a GCP project, folder, org, tenant, or lab/account label, but it is not the credential source. |
-| `env.DSXCONNECTOR_ASSET` | Optional configured bucket or `bucket/prefix` fallback. In DSX-Connect 2, protected scopes usually provide the actual scan target. |
+| `env.DSXCONNECTOR_ASSET` | Optional bucket or `bucket/prefix` for manual scope scans; required for the current configured-bucket Pub/Sub monitor. |
 | `env.DSXCONNECTOR_FILTER` | Optional legacy include/exclude list relative to `DSXCONNECTOR_ASSET`; do not assume ordered first-match semantics used by the newer v2 rule fields. |
 | `env.DSXCONNECTOR_GCS_ASSET_INVENTORY_SCOPE` | Optional Cloud Asset Inventory scope for broad bucket discovery, such as `projects/PROJECT_ID`, `folders/FOLDER_ID`, or `organizations/ORG_ID`. |
 | `serviceAccount.create` | Creates a Kubernetes service account for WIF deployments when `true`. |
@@ -358,11 +358,17 @@ kubectl logs -n dsx-connect deploy/gcs-google-cloud-storage-connector
 Open the Operator Console:
 
 ```text
-http://127.0.0.1:8091/
+http://127.0.0.1:8091/api/v1/ui/
 ```
 
 The connector should appear under **Assets > Connectors**.
 When the connector stops heartbeating, the console shows it as offline after its lease expires.
+
+1. Check the rollout, logs, expected connector identity, and registration under **Assets > Connectors**.
+2. Discover the intended bucket/folder and confirm the credential or mount boundary.
+3. Protect a small asset with a detect-only profile and run **Start Full Scan**.
+4. Verify its target, file reads, completed job, and findings in **Scan Results**.
+5. For monitoring, create or modify one harmless test file inside the configured event boundary and verify a new completed job. Review the adapter-specific monitoring limits above.
 
 ## Troubleshooting
 

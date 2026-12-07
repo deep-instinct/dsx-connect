@@ -302,6 +302,12 @@ A healthy start logs a `Registered connector with ... control plane` message fol
 In the Operator Console, the connector appears under **Assets > Connectors**.
 Under **Assets > Protected Assets**, set the coverage filter to **All** or **Unprotected** to see discovered buckets, then protect the buckets you want scanned.
 
+1. Check the rollout, logs, expected connector identity, and registration under **Assets > Connectors**.
+2. Discover the intended bucket/folder and confirm the credential or mount boundary.
+3. Protect a small asset with a detect-only profile and run **Start Full Scan**.
+4. Verify its target, file reads, completed job, and findings in **Scan Results**.
+5. For monitoring, create or modify one harmless test file inside the configured event boundary and verify a new completed job. Review the adapter-specific monitoring limits above.
+
 ## Troubleshooting
 
 ### Common Issues

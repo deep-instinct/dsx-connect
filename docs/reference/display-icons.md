@@ -51,6 +51,6 @@ Restart the connector and the UI card will render the custom icon, provided the 
 
 ## DSX-Connect product branding
 
-The product mark uses the approved opposing arrows with parallel northeast-to-southwest tail cuts and a horizontal gap. Lime (`#deff5b`) arrows on a dark (`#121c2b`) rounded tile are used for the console, documentation, favicon, and desktop app. Transparent lime, white, black, and blue SVG variants support other backgrounds. Repository/provider icons remain independent.
+The product mark uses the approved opposing arrows with parallel northeast-to-southwest tail cuts and a horizontal gap. Lime (`#deff5b`) arrows on a dark (`#121c2b`) rounded tile are used for the console and desktop app. Documentation uses white arrows on a transparent background for both the blue page header and browser-tab icon. Transparent lime, white, black, and blue SVG variants support other backgrounds. Repository/provider icons remain independent.
 
 Regenerate assets with `python scripts/build_dsx_connect_icons.py` after installing librsvg (`rsvg-convert`). The source is `docs/assets/icons/dsx-connect-v1-slanted-arrows.svg`. The script generates web SVG/PNG sizes (16–1024), favicon ICO, Apple touch/PWA sizes, and desktop ICO/ICNS bundles. It also refreshes legacy UI asset paths; replacing files does not deploy existing installations or rebuild desktop packages.

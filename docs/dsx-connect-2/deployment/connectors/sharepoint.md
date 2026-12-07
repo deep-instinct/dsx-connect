@@ -3,13 +3,13 @@
 The SharePoint connector uses Microsoft Graph for library discovery, scope enumeration, and content reads. SharePoint and OneDrive share Graph code but are separate deployments with different inventory boundaries. Tenant mode is detect-only; it does not support remediation.
 
 !!! note "Source installation and image availability"
-    The local chart is `2.0.0`; that version was not published to the OCI chart registry during the December 7 audit. This guide therefore installs from a repository checkout and requires an explicit tested image tag. The lab-tested tenant inventory image is `dsxconnect/sharepoint-connector:0.3.51-tenant-auth-20261203`. It is a lab build, not a declaration that a general SharePoint `2.0.0` release is available.
+    The chart in the reviewed source tree (core tag `dsx-connect-v2.0.45`) is `2.0.0`; that version was not published to the OCI chart registry during the December 7 audit. This guide therefore installs from a repository checkout and requires an explicit tested image tag. The lab-tested tenant inventory image is `dsxconnect/sharepoint-connector:0.3.51-tenant-auth-20261203`. It is a lab build, not a declaration that a general SharePoint `2.0.0` release is available.
 
 ## Prerequisites and access
 
 - A running v2 core, workers, and DSXA scanner, plus Kubernetes/Helm access.
 - Network access to Microsoft identity/Graph endpoints and the DSX-Connect API.
-- A repository checkout containing the local chart and a tested tenant-inventory image accessible to the cluster.
+- A checkout of core tag `dsx-connect-v2.0.45` or a reviewed later revision containing the tenant-inventory implementation, plus a tested connector image accessible to the cluster.
 - A namespace-local Kubernetes Secret with the identity fields below; Graph permissions and site grants must be provisioned separately.
 - Persistent storage for inventory cursor keys and monitoring checkpoints if enabling delta polling. Run one connector process/replica.
 
@@ -74,7 +74,7 @@ Save the values as `sharepoint-values.yaml`. Replace `<tested-image-containing-t
 
 ### Install from the checkout
 
-Run from the repository root:
+Run from the repository root of that reviewed checkout (not an older `main` checkout):
 
 ```bash
 helm upgrade --install sharepoint ./connectors/sharepoint/deploy/helm \

@@ -27,7 +27,7 @@ Chart versions and image versions are independent. The availability above was ch
 
 ## Version scope
 
-These guides describe the reviewed connector implementation and identify published chart examples separately. Core `2.0.45` is published, while some console changes and connector features in this checkout were added afterward or are carried by lab overlays. Do not assume a stock release includes every control shown in a current lab console. Check release notes and validate the exact chart/image combination before rollout.
+These guides describe the reviewed connector implementation in the `dsx-connect-v2.0.45` source tree and subsequent lab changes and identify published chart examples separately. Core `2.0.45` is published, while some console changes and connector features in this checkout were added afterward or are carried by lab overlays. Do not assume a stock release includes every control shown in a current lab console. Check release notes and validate the exact chart/image combination before rollout.
 
 ## Prepare the deployment
 

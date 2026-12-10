@@ -58,8 +58,25 @@ powershell -ExecutionPolicy Bypass -File .\desktop\build_windows.ps1 -Version 0.
 ```
 
 Outputs `dist/windows/SampleCollector-0.8.20-x64.msi`. Windows users need
-WebView2 Runtime; they do not need Python. Builds are unsigned. The Windows
-GitHub Actions workflow builds, installs, launches, and uninstalls the MSI.
+WebView2 Runtime; they do not need Python. The **Build Sample Collector** GitHub Actions
+workflow builds Windows x64,
+macOS Intel, and macOS Apple Silicon artifacts. It runs on pushes and pull
+requests that change this app or `dsxa_sdk_py`, and can be started manually
+from Actions > Build Sample Collector > Run workflow.
+
+Each successful run has three artifact downloads: the Windows MSI and one
+app ZIP per Mac architecture, each with a SHA256 checksum (retained 30 days).
+Mac ZIPs preserve bundle symlinks and executable permissions. Builds are unsigned
+and not notarized; no signing secrets are required.
+
+CI runs the app tests, checks that the frozen archive contains the SDK, and
+starts each frozen app's backend against temporary blank settings to verify
+its local API and packaged assets. The Windows job also installs and uninstalls
+the MSI. These checks do not require a live scanner, API keys, or a GUI session.
+
+Version numbers come from `pyproject.toml` and must agree with
+`sample_collector_app/__init__.py` and `sample_collector_app/webapps/version.py`.
+Increase all three when distributing an upgrade; Windows rejects downgrades.
 
 ## Data compatibility
 

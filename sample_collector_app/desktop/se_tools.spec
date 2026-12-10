@@ -1,11 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller spec for the Sample Collector (SE Tools) macOS app.  Build with desktop/build_mac.sh (run from anywhere).
 import pathlib
+import runpy
 from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 from importlib.util import find_spec
 
 DESKTOP_DIR = pathlib.Path(SPECPATH)
 REPO_ROOT = DESKTOP_DIR.parent
+APP_VERSION = runpy.run_path(str(DESKTOP_DIR / 'release_version.py'))['resolve_version']()
 
 # Editable SDK installs use a meta-path finder that PyInstaller's static graph does
 # not follow. Add the resolved source root explicitly so the SDK is actually frozen.
@@ -43,7 +45,7 @@ app = BUNDLE(
     bundle_identifier='com.deepinstinct.sample-collector',
     info_plist={
         'CFBundleDisplayName': 'Sample Collector',
-        'CFBundleShortVersionString': '0.8.20',
+        'CFBundleShortVersionString': APP_VERSION,
         'NSHighResolutionCapable': True,
     },
 )

@@ -1,5 +1,5 @@
 # Run on Windows x64 with Python 3.13 and .NET SDK 8 installed.
-param([string]$Version = '0.8.20')
+param([string]$Version = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 if ($env:OS -ne 'Windows_NT') { throw 'This build must run on Windows.' }
@@ -35,6 +35,10 @@ if (-not $BasePython -and (Get-Command python -ErrorAction SilentlyContinue)) {
 if (-not $BasePython) {
     throw 'Python 3.13 x64 is required. Install it with: winget install --exact --id Python.Python.3.13 ; then reopen PowerShell and rerun this script.'
 }
+$PackageVersion = & $BasePython "$Desktop/release_version.py"
+if ($LASTEXITCODE -ne 0) { throw 'App version validation failed' }
+if (-not $Version) { $Version = $PackageVersion }
+if ($Version -ne $PackageVersion) { throw "Installer version $Version must match the package version $PackageVersion" }
 if (Test-Path $Python) {
     & $Python -c $Probe
     if ($LASTEXITCODE -ne 0) {

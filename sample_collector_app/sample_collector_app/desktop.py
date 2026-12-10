@@ -114,6 +114,21 @@ def find_port() -> int:
 
 
 def main():
+    if '--smoke-test' in sys.argv:
+        # CI starts the frozen backend without opening a GUI or touching real user data.
+        import json
+        try:
+            from sample_collector_app.smoke import run
+            run()
+            report = {'status': 'ok'}
+        except Exception as exc:
+            report = {'status': 'error', 'detail': str(exc)}
+        report_path = os.environ.get('SAMPLE_COLLECTOR_SMOKE_REPORT')
+        if report_path:
+            pathlib.Path(report_path).write_text(json.dumps(report), encoding='utf-8')
+        if report['status'] != 'ok':
+            raise SystemExit(1)
+        return
     config_path = prepare_user_dirs()
     os.chdir(DATA_DIR)
     os.environ['SE_TOOLS_CONFIG'] = str(config_path)  # read by SEToolsApp.startup

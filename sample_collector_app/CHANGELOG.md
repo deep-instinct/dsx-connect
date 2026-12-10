@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.20 — desktop CI
+
+- Build Windows x64 MSI and separate Intel/Apple Silicon Mac app ZIPs in one
+  path-filtered/manual GitHub Actions workflow, with tests and SHA256 checksums.
+- Verify bundled SDK modules and offline frozen-app startup in CI; test MSI
+  install/uninstall and Mac ad-hoc code signatures.
+- Validate app/API/package versions together before building artifacts.
+
 ## 0.8.20 — monorepo migration
 
 - Migrate the complete Sample Collector runtime and UI from SEScripts into an

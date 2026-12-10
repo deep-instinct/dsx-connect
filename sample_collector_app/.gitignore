@@ -11,3 +11,4 @@ SC_DOWNLOADS/
 /database/*.db
 /conf/
 *.log
+release/

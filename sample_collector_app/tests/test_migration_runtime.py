@@ -73,9 +73,9 @@ class MigrationRuntimeTests(unittest.TestCase):
                              str(original.resolve()))
 
     def test_api_and_packaged_assets_start_from_unrelated_working_directory(self):
-        old = Path.cwd()
-        try:
-            with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory:
+            old = Path.cwd()
+            try:
                 os.chdir(directory)
                 Path('database').mkdir()
                 with patch.dict(os.environ, {'SE_TOOLS_CONFIG': str(DEFAULT_CONFIG)}):
@@ -86,8 +86,9 @@ class MigrationRuntimeTests(unittest.TestCase):
                         self.assertEqual(client.get('/static/js/hash_import.mjs').status_code, 200)
                         self.assertEqual(client.get('/file_types').status_code, 200)
                         self.assertIn('/samples/hashes', client.get('/openapi.json').json()['paths'])
-        finally:
-            os.chdir(old)
+            finally:
+                # Windows cannot remove a directory while it is the process cwd.
+                os.chdir(old)
 
     def test_installer_harvests_nested_runtime_files(self):
         path = Path(__file__).parents[1] / 'desktop' / 'windows' / 'make_installer.py'

@@ -2,6 +2,8 @@
 
 ## 0.8.20 — desktop CI
 
+- Restore the test working directory before temporary-directory cleanup on Windows.
+
 - Build Windows x64 MSI and separate Intel/Apple Silicon Mac app ZIPs in one
   path-filtered/manual GitHub Actions workflow, with tests and SHA256 checksums.
 - Verify bundled SDK modules and offline frozen-app startup in CI; test MSI

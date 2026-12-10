@@ -1,0 +1,3714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Sample Collector</title>
+    <link rel="icon" type="image/svg+xml" href="../static/images/se_tools_favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="../static/images/se_tools_favicon_32.png">
+    <link rel="apple-touch-icon" href="../static/images/se_tools_icon_180.png">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+    <script src="https://kit.fontawesome.com/91a742bc24.js" crossorigin="anonymous"></script>
+    <style>
+        /* ---- Theme: brand navy / lime / blue (from the logo assets). Change colors here only. ---- */
+        :root {
+            --navy-900: #052534;   /* header bar, headings */
+            --navy-500: #2b5870;
+            --lime: #deff5b;       /* accent - only on navy, it lacks contrast on white */
+            --blue: #2547fe;       /* primary actions, focus */
+            --blue-hover: #1a36d6;
+            --blue-soft: #e8ecff;  /* selected rows, focus ring */
+
+            --bg: #f3f5f7;
+            --surface: #ffffff;
+            --surface-alt: #f7f9fa;
+            --border: #d8dfe5;
+            --text: #16242e;
+            --text-muted: #5d6e7a;
+            --text-faint: #94a3ad;
+
+            --success: #1e8e4e;
+            --danger: #c93636;
+            --warning: #b87a00;
+
+            --radius: 8px;
+            --radius-sm: 6px;
+            --shadow: 0 1px 2px rgba(5, 37, 52, 0.06), 0 2px 8px rgba(5, 37, 52, 0.05);
+            --shadow-lg: 0 18px 55px rgba(5, 37, 52, 0.28);
+            --font: 'FreightSans Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: var(--font);
+            background-color: var(--bg);
+            color: var(--text);
+            font-size: 15px;
+            line-height: 1.5;
+            overflow-x: hidden;
+        }
+
+        h3 {
+            margin: 0 0 12px;
+            color: var(--navy-900);
+            font-size: 17px;
+        }
+
+        /* ---- Controls ---- */
+        button {
+            font: inherit;
+            font-size: 14px;
+            font-weight: 600;
+            color: #fff;
+            background: var(--blue);
+            border: 1px solid var(--blue);
+            border-radius: var(--radius-sm);
+            padding: 7px 14px;
+            cursor: pointer;
+            transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+        }
+        button:hover { background: var(--blue-hover); border-color: var(--blue-hover); }
+        button:disabled { opacity: 0.6; cursor: default; }
+        button.secondary {
+            color: var(--navy-900);
+            background: var(--surface);
+            border-color: var(--border);
+        }
+        button.secondary:hover { background: var(--surface-alt); border-color: var(--navy-500); }
+        button .fa { margin-right: 4px; }
+
+        input[type="text"], input[type="number"], input[type="password"], select {
+            box-sizing: border-box;
+            height: 34px;
+            font: inherit;
+            font-size: 14px;
+            line-height: normal;
+            color: var(--text);
+            background-color: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 0 8px;
+        }
+        /* draw selects ourselves: WebKit's native menulist (desktop app) ignores padding/height until it repaints,
+           so selects showed up half-height until their value changed */
+        select {
+            -webkit-appearance: none;
+            appearance: none;
+            padding-right: 26px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235d6e7a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 9px center;
+            background-size: 10px 6px;
+            cursor: pointer;
+        }
+        input[type="number"] { width: 80px; }
+        input:focus, select:focus, button:focus-visible {
+            outline: none;
+            border-color: var(--blue);
+            box-shadow: 0 0 0 3px var(--blue-soft);
+        }
+        input[type="checkbox"] { accent-color: var(--blue); width: 15px; height: 15px; }
+
+        .help-text, .helper-text {
+            display: block;
+            font-size: 12px;
+            color: var(--text-muted);
+            line-height: 1.35;
+            margin: 4px 0;
+        }
+        .helper-text-error { color: var(--danger); }
+
+        /* ---- Layout: navy header bar + centered content ---- */
+        .app-header {
+            position: sticky;
+            top: 0;
+            z-index: 900;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            height: 56px;
+            padding: 0 20px;
+            background: var(--navy-900);
+            color: #fff;
+        }
+        .app-header img { height: 38px; width: 38px; }
+        .app-title { font-size: 18px; font-weight: 700; letter-spacing: 0.2px; }
+        .app-title span { color: var(--lime); }
+        .app-header-actions { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+        .app-header-actions a, .settings-gear {
+            color: #c9d8df;
+            font-size: 20px;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .app-header-actions a:hover, .settings-gear:hover { color: var(--lime); }
+
+        /* ---- Activity indicator: header progress bar + status pill while requests run ---- */
+        .activity-bar {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: 3px;
+            overflow: hidden;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .activity-bar::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 35%;
+            background: linear-gradient(90deg, transparent, var(--lime), transparent);
+            animation: activity-slide 1.2s ease-in-out infinite;
+        }
+        @keyframes activity-slide {
+            from { left: -35%; }
+            to { left: 100%; }
+        }
+        body.busy .activity-bar { opacity: 1; }
+        body.busy { cursor: progress; }
+        .activity-indicator {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            max-width: 520px;
+            padding: 3px 12px;
+            border-radius: 999px;
+            background: rgba(222, 255, 91, 0.12);
+            border: 1px solid rgba(222, 255, 91, 0.35);
+            color: #eef6d0;
+            font-size: 13px;
+            white-space: nowrap;
+            cursor: default;
+        }
+        body.busy .activity-indicator { display: inline-flex; }
+        .activity-indicator .fa { color: var(--lime); }
+        #activity-label { overflow: hidden; text-overflow: ellipsis; }
+        #activity-elapsed { color: #a9c2cd; font-variant-numeric: tabular-nums; }
+
+        .main-content {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            max-width: 1500px;
+            margin: 0 auto;
+            padding: 20px 24px 48px;
+        }
+
+        /* ---- Cards: search + results ---- */
+        #content-search, #content-results {
+            width: 100%;
+            max-width: 100%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 18px 20px;
+        }
+        #content-results { margin-top: 0 !important; }
+
+
+        /* ---- Search: one compact row of labeled fields + query summary ---- */
+        .search-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 12px; }
+        .search-header h3 { margin: 0; }
+        .search-header .help-text { margin: 0; }
+        /* Every source feeds the same set; each tab holds its own form. */
+        .sample-source-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); margin: 0 0 16px; }
+        .sample-source-tabs button { background: transparent; color: var(--text-muted); border: 0;
+            border-bottom: 3px solid transparent; border-radius: 5px 5px 0 0; padding: 9px 14px; }
+        .sample-source-tabs button:hover { color: var(--blue); background: var(--surface-alt); }
+        .sample-source-tabs button[aria-selected="true"] { color: var(--blue); border-bottom-color: var(--blue); background: var(--blue-soft); }
+        .sample-source-panel[hidden] { display: none !important; }
+        .source-description { color: var(--text-muted); font-size: 13px; margin: 0 0 14px; }
+        .download-modal.source-form { background: transparent; border: 0; box-shadow: none; border-radius: 0;
+            padding: 0; width: 100%; max-width: none; }
+        .source-form h3 { font-size: 15px; margin: 0 0 4px; }
+        .source-form .download-modal-actions { margin-top: 14px; justify-content: flex-start; }
+        .source-form > input[type="text"], .source-form > textarea { max-width: 900px; }
+        .source-form > .helper-text { max-width: 900px; }
+        .search-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 18px; }
+        .search-field .field-help { margin: 0; max-width: 270px; font-size: 11.5px; line-height: 1.35; }
+        .search-field .field-help:empty { display: none; }
+        .search-field { display: flex; flex-direction: column; gap: 4px; }
+        .search-field > label, .search-actions > label {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+        .field-combo { display: flex; gap: 4px; }
+        .search-field input[type="number"] { width: 72px; }
+        .search-actions { display: flex; flex-direction: column; gap: 4px; margin-left: auto; }
+        .search-actions .actions-row { display: flex; gap: 8px; }
+        .search-actions .actions-row button { height: 34px; padding-top: 0; padding-bottom: 0; }
+        .search-actions > label { visibility: hidden; }  /* same height as field labels, so buttons line up with inputs */
+        .search-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; }
+        .search-summary .help-text, .search-summary .helper-text { margin: 0; }
+        .query-copy { display: inline-flex; align-items: center; gap: 6px; }
+        .query-copy .copy-icon { margin-left: 2px; }
+        #search-query-preview {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            color: var(--navy-900);
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 2px 8px;
+        }
+
+        .results-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 12px; }
+        .results-actions .spacer { flex: 1; }
+        button.danger { color: var(--danger); background: var(--surface); border-color: #f4c7c7; }
+        button.danger:hover { background: #fdeeee; border-color: var(--danger); }
+
+        /* ---- Sample set header ---- */
+        .set-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .set-header .fa-flask { color: var(--blue); font-size: 18px; }
+        #set-name {
+            flex: 1;
+            min-width: 220px;
+            max-width: 480px;
+            font-size: 17px;
+            font-weight: 700;
+            color: var(--navy-900);
+            border-color: transparent;
+            background: transparent;
+            padding: 4px 6px;
+        }
+        #set-name:hover { border-color: var(--border); }
+        #set-name:focus { background: var(--surface); }
+        .set-badge {
+            font-size: 11px;
+            font-weight: 700;
+            color: var(--warning);
+            background: #fdf5e3;
+            border: 1px solid #f0dba8;
+            border-radius: 999px;
+            padding: 0 8px;
+        }
+        .set-file-actions { margin-left: auto; display: flex; gap: 8px; }
+        .set-stats { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; font-size: 13px; color: var(--text-muted); }
+        #set-searches { margin: 4px 0 6px; font-size: 13px; }
+        #set-searches summary { cursor: pointer; color: var(--text-muted); }
+        #set-searches ol { margin: 6px 0 0; padding-left: 22px; color: var(--text); }
+        #set-searches li { padding: 1px 0; }
+        #set-searches code { font-family: var(--font-mono); font-size: 12px; background: var(--surface-alt); padding: 0 4px; border-radius: 4px; }
+        #fetch-summary { margin: 6px 0 0; }
+
+        #hashes-input { width: 100%; resize: vertical; min-height: 120px; font: 12px var(--font-mono);
+            color: var(--text); background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--radius-sm); padding: 8px; box-sizing: border-box; }
+        #hashes-preview { margin: 6px 0 0; padding: 0; list-style: none; font: 11px var(--font-mono);
+            color: var(--text-muted); overflow-wrap: anywhere; }
+        #hashes-results-text { max-width: 900px; }
+        #hashes-results { margin-top: 12px; font-size: 13px; }
+        #hashes-results-text { max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+            padding: 8px; background: var(--surface-alt); font: 11px var(--font-mono); }
+        /* ---- Local samples ---- */
+        .local-icon { color: var(--text-faint); margin-right: 5px; }
+        .na-cell { color: var(--text-faint); }
+        .import-sources { display: flex; gap: 8px; margin-top: 8px; }
+        .import-selection { margin-top: 6px; font-size: 12px; color: var(--text-muted); word-break: break-all; }
+
+        /* ---- Open sample set dialog ---- */
+        .set-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+        .set-list li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+        .set-list li:last-child { border-bottom: none; }
+        .set-list li:hover { background: var(--surface-alt); }
+        .set-list .set-list-info { flex: 1; min-width: 0; }
+        .set-list .set-list-name { font-weight: 700; color: var(--navy-900); }
+        .set-list .set-list-meta { font-size: 12px; color: var(--text-muted); }
+        .set-list button { padding: 4px 10px; font-size: 13px; }
+        .set-list-empty { padding: 16px; color: var(--text-muted); font-size: 13px; }
+
+        /* ---- Results table ---- */
+        .results-table-wrap {
+            max-width: 100%;
+            max-height: max(320px, calc(100vh - 200px));
+            overflow: auto;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            background: var(--surface);
+        }
+        /* fixed layout and row height: the table is virtualized (only visible rows exist), so columns must not
+           resize as rows scroll in and out, and row offsets must be computable */
+        #results-table {
+            table-layout: fixed;
+            width: 100%;
+            min-width: 1435px;
+            border-collapse: collapse;
+            font-size: 12.5px;
+        }
+        #results-table th, #results-table td {
+            padding: 0 10px;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: left;
+        }
+        #results-table th { height: 32px; }
+        #results-table th:first-child, #results-table td:first-child { padding: 0 0 0 12px; text-overflow: clip; }
+        #results-table tbody tr:not(.spacer-row) { height: 30px; }
+        #results-table tbody tr.spacer-row td { padding: 0; border: none; }
+        #results-table th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: var(--surface-alt);
+            color: var(--navy-900);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+        }
+        #results-table tbody tr:not(.spacer-row) { cursor: pointer; }
+        #results-table tbody tr:not(.spacer-row):hover { background: var(--surface-alt); }
+        .selection-count { align-self: center; font-size: 13px; color: var(--text-muted); }
+        #results-table tbody tr.selected { background: var(--blue-soft); }
+
+        /* ---- Sorting + filtering ---- */
+        #results-table th[data-sort] { cursor: pointer; user-select: none; -webkit-user-select: none; }
+        #results-table th[data-sort]:hover { color: var(--blue); }
+        #results-table th[data-sort]::after { content: ''; margin-left: 5px; font-size: 10px; color: var(--blue); }
+        #results-table th[data-sort][aria-sort="ascending"]::after { content: '▲'; }
+        #results-table th[data-sort][aria-sort="descending"]::after { content: '▼'; }
+        .table-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+        .table-filter { position: relative; flex: 0 1 340px; }
+        .table-filter .fa { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-faint); font-size: 13px; }
+        .table-filter input[type="text"] { width: 100%; padding-left: 28px; }
+        .filter-status { font-size: 13px; color: var(--text-muted); }
+        .filter-status button { padding: 0; border: none; background: none; color: var(--blue); font-size: 13px; font-weight: 600; }
+        .filter-status button:hover { background: none; text-decoration: underline; }
+        .set-stats .verdict { cursor: pointer; }
+        .set-stats .verdict:hover { filter: brightness(0.97); box-shadow: 0 0 0 2px var(--blue-soft); }
+        .set-stats .verdict.filter-on { box-shadow: 0 0 0 2px var(--blue); }
+        .set-stats .verdict-filter-hint { font-size: 12px; color: var(--text-faint); }
+        #results-table td.hash-cell { font-family: var(--font-mono); font-size: 12px; }
+        /* copy icon after a value (SHA256 cells, details dialogs) */
+        .copy-icon {
+            flex: none;
+            margin-left: 6px;
+            color: var(--text-faint);
+            cursor: pointer;
+            font-family: FontAwesome;
+            font-size: 13px;
+        }
+        .copy-icon:hover { color: var(--blue); }
+        .copy-icon.copied { color: var(--success); opacity: 1; }
+        .hash-wrap { display: flex; align-items: center; min-width: 0; }
+        .hash-wrap .hash-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        #results-table .copy-icon { opacity: 0.35; }
+        #results-table tbody tr:hover .copy-icon { opacity: 1; }
+
+        /* ---- DIANNA ---- */
+        /* pills that open a details dialog (DSX/A verdict, DIANNA): chevron + hover lift so they read as buttons */
+        .pill-clickable { cursor: pointer; transition: box-shadow 0.12s, filter 0.12s; }
+        .pill-clickable::after {
+            content: '\f105';  /* FontAwesome angle-right */
+            font-family: FontAwesome;
+            margin-left: 3px;
+            font-size: 11px;
+            opacity: 0.55;
+            transition: transform 0.12s, opacity 0.12s;
+        }
+        .pill-clickable:hover { box-shadow: 0 0 0 2px currentColor; filter: brightness(0.97); }
+        .pill-clickable:hover::after { opacity: 1; transform: translateX(2px); }
+        .settings-section-title { margin: 22px 0 10px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 15px; }
+        .dianna-modal { max-width: 720px; }
+        .dianna-meta { display: grid; grid-template-columns: max-content 1fr; gap: 3px 14px; margin: 4px 0 14px; font-size: 13px; }
+        .dianna-meta dt { color: var(--text-muted); }
+        .dianna-meta dd { margin: 0; word-break: break-all; }
+        .dianna-threats { margin: 0 0 14px; }
+        .dianna-threat { display: grid; grid-template-columns: 210px 1fr 44px; align-items: center; gap: 10px; font-size: 13px; margin: 4px 0; }
+        .dianna-bar { height: 8px; border-radius: 4px; background: var(--surface-alt); border: 1px solid var(--border); overflow: hidden; }
+        .dianna-bar span { display: block; height: 100%; background: var(--danger); }
+        .dianna-analysis {
+            max-height: 340px;
+            overflow: auto;
+            white-space: pre-wrap;
+            font-size: 13px;
+            line-height: 1.5;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 12px 14px;
+        }
+
+        /* ---- DSX/A verdict pills ---- */
+        .verdict {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 1px 8px;
+            border-radius: 999px;
+            font-size: 11.5px;
+            font-weight: 700;
+            border: 1px solid transparent;
+            cursor: default;
+        }
+        .verdict .fa { font-size: 12px; }
+        .verdict--none { color: var(--text-faint); font-weight: 400; padding: 0; }
+        .verdict--malicious { color: var(--danger); background: #fdeeee; border-color: #f4c7c7; }
+        .verdict--benign { color: var(--success); background: #e9f6ef; border-color: #bfe3cf; }
+        .verdict--encrypted { color: var(--warning); background: #fdf5e3; border-color: #f0dba8; }
+        .verdict--non_compliant { color: var(--warning); background: #fdf5e3; border-color: #f0dba8; }
+        .verdict--unsupported, .verdict--not_scanned, .verdict--unknown, .verdict--not_found {
+            color: var(--text-muted); background: var(--surface-alt); border-color: var(--border);
+        }
+        .verdict--error { color: var(--danger); background: var(--surface); border-color: #f4c7c7; }
+        .verdict--pending { color: var(--blue); background: var(--blue-soft); border-color: #c9d3ff; }
+
+        #fetch-manifest {
+            max-height: 220px;
+            overflow: auto;
+            background: var(--navy-900);
+            color: #d6e9f2;
+            padding: 12px;
+            border-radius: var(--radius-sm);
+            font-family: var(--font-mono);
+            font-size: 12px;
+        }
+
+        /* ---- Settings panel ---- */
+        .settings-sidebar {
+            padding: 56px 22px 24px;
+            background-color: var(--surface);
+            border-left: 1px solid var(--border);
+            box-shadow: -8px 0 30px rgba(5, 37, 52, 0.15);
+            width: 320px;
+            position: fixed;
+            right: -360px;
+            top: 0;
+            bottom: 0;
+            overflow-y: auto;
+            transition: right 0.3s ease;
+            z-index: 1001;
+        }
+        .settings-sidebar.active { right: 0; }
+
+        .setting-item { margin-bottom: 20px; }
+        .setting-item label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--navy-900);
+        }
+        .setting-item input[type="text"] { width: 100%; }
+
+        .test-controls { margin-top: 10px; display: flex; align-items: center; gap: 10px; }
+        .setting-row { display: flex; gap: 12px; }
+        .setting-row > div { flex: 1; }
+        .setting-row input[type="number"] { width: 100%; }
+        .token-field { display: flex; gap: 6px; }
+        .token-field input { flex: 1; min-width: 0; }
+        .token-field button { padding: 4px 9px; font-size: 12px; }
+        .setting-checkbox { display: flex !important; align-items: center; gap: 8px; font-weight: 600 !important; }
+        .test-icon { cursor: pointer; margin-right: 10px; color: var(--blue); }
+        .test-result { font-size: 12px; }
+        .success-message { color: var(--success); }
+        .failure-message { color: var(--danger); }
+        .faded-message { color: var(--text-faint); font-style: italic; }
+
+        .save-button { width: 100%; padding: 9px 14px; font-size: 15px; margin-bottom: 10px; }
+
+        /* ---- Download dialog ---- */
+        .download-modal-backdrop {
+            align-items: center;
+            background: rgba(5, 37, 52, 0.55);
+            display: none;
+            inset: 0;
+            justify-content: center;
+            position: fixed;
+            z-index: 1200;
+        }
+        .download-modal-backdrop.active { display: flex; }
+
+        .download-modal {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-top: 4px solid var(--blue);
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-lg);
+            color: var(--text);
+            max-width: 560px;
+            padding: 22px 24px;
+            width: calc(100% - 36px);
+        }
+        .download-modal label {
+            display: block;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--navy-900);
+            margin: 14px 0 6px;
+        }
+        .download-modal input[type="text"] { width: 100%; }
+        .download-modal .help-text { margin-top: 6px; }
+        .download-modal .download-modal-checkbox { display: flex; align-items: center; gap: 8px; }
+        .folder-picker { display: flex; gap: 8px; }
+        .folder-picker input[type="text"] { flex: 1; }
+        .folder-picker button { white-space: nowrap; }
+        /* ---- File name format builder ---- */
+        .name-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+        .name-chips-label { font-size: 12px; color: var(--text-muted); margin-right: 2px; }
+        .name-chip {
+            display: inline-block;
+            user-select: none;
+            -webkit-user-select: none;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--navy-900);
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 2px 10px;
+            cursor: grab;
+        }
+        .name-chip { touch-action: none; }
+        .name-chip.dragging { opacity: 0.45; }
+        .name-chip--ghost {
+            position: fixed;
+            z-index: 2000;
+            pointer-events: none;
+            transform: translate(-50%, -60%);
+            color: var(--blue);
+            background: var(--blue-soft);
+            border-color: var(--blue);
+            box-shadow: var(--shadow-lg);
+            cursor: grabbing;
+        }
+        .name-chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--blue-soft); }
+        .name-chip:hover { color: var(--blue); background: var(--blue-soft); border-color: var(--blue); }
+        .name-chip--sep { font-family: var(--font-mono); min-width: 30px; padding: 2px 8px; }
+        .name-chips-divider { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+        #download-modal-name-format { font-family: var(--font-mono); }
+        #download-modal-name-format.drop-target { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+        #download-modal-name-format.invalid { border-color: var(--danger); box-shadow: 0 0 0 3px #fdeeee; }
+        .name-feedback { margin-top: 6px; font-size: 12px; }
+        .name-feedback div { display: flex; gap: 6px; align-items: baseline; }
+        .name-feedback .error { color: var(--danger); }
+        .name-feedback .warning { color: var(--warning); }
+        .name-preview {
+            margin-top: 10px;
+            padding: 8px 10px;
+            background: var(--surface-alt);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+        }
+        .name-preview-label { font-size: 11px; font-weight: 700; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-muted); }
+        .name-preview ul { list-style: none; margin: 4px 0 0; padding: 0; }
+        .name-preview li { font-family: var(--font-mono); font-size: 12.5px; color: var(--navy-900); word-break: break-all; padding: 1px 0; }
+        .name-preview li.more { font-family: var(--font); color: var(--text-muted); }
+
+        .download-modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 22px;
+        }
+
+    </style>
+</head>
+<body>
+<header class="app-header">
+    <img src="../static/images/se_tools_favicon.svg" alt="">
+    <div class="app-title">Sample <span>Collector</span></div>
+    <div class="activity-bar" aria-hidden="true"></div>
+    <div class="app-header-actions">
+        <div class="activity-indicator" role="status" aria-live="polite">
+            <i class="fa fa-circle-o-notch fa-spin" aria-hidden="true"></i>
+            <span id="activity-label"></span>
+            <span id="activity-elapsed"></span>
+        </div>
+        <a href="/res" target="_blank" title="API docs"><i class="fa fa-book" aria-hidden="true"></i></a>
+        <div class="settings-gear" title="Settings"><i class="fa fa-cog" aria-hidden="true"></i></div>
+    </div>
+</header>
+<div class="settings-sidebar">
+    <h3>Settings</h3>
+    <div class="setting-item">
+        <label for="scan-binary">DSX/A scanner URL</label>
+        <input type="text" id="scan-binary" name="scan-binary" spellcheck="false">
+        <span class="help-text">e.g. https://scanner.example.com:443 (a full …/scan/binary/v2 URL also works)</span>
+    </div>
+    <div class="setting-item">
+        <label for="scan-auth-token">DSX/A auth token</label>
+        <div class="token-field">
+            <input type="password" id="scan-auth-token" autocomplete="off" spellcheck="false">
+            <button type="button" class="secondary" id="scan-auth-token-show" title="Show the token">Show</button>
+            <button type="button" class="secondary" id="scan-auth-token-clear" title="Clear the token">Clear</button>
+        </div>
+        <span class="help-text">Only if the scanner requires one. Leave empty to send no token.</span>
+    </div>
+    <div class="setting-item setting-row">
+        <div>
+            <label for="protected-entity">Protected entity</label>
+            <input type="number" id="protected-entity" min="1" placeholder="default">
+        </div>
+        <div>
+            <label for="scan-concurrency">Concurrent scans</label>
+            <input type="number" id="scan-concurrency" min="1" max="200" value="10">
+        </div>
+    </div>
+    <div class="setting-item">
+        <label class="setting-checkbox"><input type="checkbox" id="scan-verify-tls"> Verify the scanner's TLS certificate</label>
+        <div class="test-controls">
+            <button type="button" class="secondary" id="test-scanner-button"><i class="fa fa-plug"></i> Test connection</button>
+            <span id="test-result" class="test-result"></span>
+        </div>
+    </div>
+    <h3 class="settings-section-title">DIANNA</h3>
+    <div class="setting-item">
+        <label for="dianna-url">Server URL</label>
+        <input type="text" id="dianna-url" spellcheck="false" placeholder="https://server.example.com/api/v1">
+        <span class="help-text">Your Deep Instinct management server (…/api/v1 is added if missing).</span>
+    </div>
+    <div class="setting-item">
+        <label for="dianna-token">API connector token</label>
+        <div class="token-field">
+            <input type="password" id="dianna-token" autocomplete="off" spellcheck="false">
+            <button type="button" class="secondary token-show" data-target="dianna-token" title="Show the token">Show</button>
+            <button type="button" class="secondary token-clear" data-target="dianna-token" title="Clear the token">Clear</button>
+        </div>
+        <span class="help-text">The connector needs the DIANNA_USER permission.</span>
+    </div>
+    <div class="setting-item setting-row">
+        <div>
+            <label for="dianna-msp">MSP ID</label>
+            <input type="number" id="dianna-msp" min="1" placeholder="default">
+        </div>
+        <div>
+            <label for="dianna-concurrency">Parallel uploads</label>
+            <input type="number" id="dianna-concurrency" min="1" max="20" value="3">
+        </div>
+        <div>
+            <label for="dianna-max-in-flight">Analyses at a time</label>
+            <input type="number" id="dianna-max-in-flight" min="1" max="100" value="5" title="DIANNA times analyses out after ~30 minutes; more at once means a longer wait for each">
+        </div>
+    </div>
+    <div class="setting-item">
+        <div class="test-controls">
+            <button type="button" class="secondary" id="test-dianna-button"><i class="fa fa-plug"></i> Test connection</button>
+            <span id="dianna-test-result" class="test-result"></span>
+        </div>
+    </div>
+    <h3 class="settings-section-title">VirusTotal</h3>
+    <div class="setting-item">
+        <label for="VT API Key">VT API Key:</label>
+        <input type="text" id="vt-api-key" name="vt-api-key">
+        <span class="help-text">Enter API Key for VT API enterprise access</span>
+    </div>
+    <div class="setting-item">
+        <label for="download-name-format">Configure download name:</label>
+        <input type="text" id="download-name-format" name="download-name-format" value="{file_hash}">
+        <span class="help-text">Options: {file_hash}, {file_name}, {file_type}, {file_ext}, {file_size}, {first_seen}, {file_class}, {dsxa_verdict}. Default: {file_hash}. Example: {file_name}_{file_ext}_webfetch</span>
+    </div>
+    <div class="save-settings">
+        <button onclick="putConfig()" class="save-button">
+            <i class="fa fa-save"></i> Save
+        </button>
+    </div>
+    <div>
+        <span id="save-settings-note" class="help-text">Note that saving will change configuration of the running se-tools-app instance - changes will revert on restart.  For permanent changes, edit the webapps/conf/se_tools_config.json or make changes via the API.</span>
+    </div>
+</div>
+
+<div class="main-content">
+    <div id="content-search" class="body-grid__content">
+        <div class="search-header">
+            <h3>Add samples</h3>
+            <span class="help-text">Build the sample set below from repository files, hashes, or files on this computer. Duplicates are skipped.</span>
+        </div>
+        <div class="sample-source-tabs" role="tablist" aria-label="Sample sources">
+            <button id="source-search-tab" role="tab" type="button" aria-selected="true" aria-controls="source-search-panel" tabindex="0"><i class="fa fa-search" aria-hidden="true"></i> Repository search</button>
+            <button id="add-hashes-button" role="tab" type="button" aria-selected="false" aria-controls="hashes-modal" tabindex="-1"><i class="fa fa-hashtag" aria-hidden="true"></i> Hashes</button>
+            <button id="import-button" role="tab" type="button" aria-selected="false" aria-controls="import-modal" tabindex="-1"><i class="fa fa-folder-open-o" aria-hidden="true"></i> Local files</button>
+        </div>
+        <div id="source-search-panel" class="sample-source-panel" role="tabpanel" aria-labelledby="source-search-tab">
+        <p class="source-description">Search <strong>VirusTotal</strong> for files matching your criteria and add their metadata to the set.</p>
+        <div class="search-row">
+            <div class="search-field">
+                <label for="sample-size">Samples</label>
+                <input id="sample-size" type="number" min="1" max="5000" value="20">
+                <span id="sample-size-helper" class="helper-text field-help"></span>
+            </div>
+            <div class="search-field">
+                <label for="file-type">Type</label>
+                <select id="file-type"></select>
+            </div>
+            <div class="search-field">
+                <label for="positives">Positives</label>
+                <div class="field-combo">
+                    <select id="positives-modifier" title="Comparison">
+                        <option value="+">≥</option>
+                        <option value="-">≤</option>
+                        <option value="">=</option>
+                    </select>
+                    <input id="positives" type="number" min="0" max="72" value="35">
+                </div>
+            </div>
+            <div class="search-field">
+                <label for="file-size-number">Size</label>
+                <div class="field-combo">
+                    <select id="file-size-quantifier" title="Comparison">
+                        <option value="-" selected>≤</option>
+                        <option value="+">≥</option>
+                        <option value="">=</option>
+                    </select>
+                    <input id="file-size-number" type="number" min="1" value="1">
+                    <select id="file-size-unit">
+                        <option value="mb">MB</option>
+                        <option value="">bytes</option>
+                    </select>
+                </div>
+            </div>
+            <div class="search-field">
+                <label for="first-seen">First seen</label>
+                <div class="field-combo">
+                    <select id="first-seen">
+                        <option value="newest">Newest</option>
+                        <option value="daysago">Days ago…</option>
+                    </select>
+                    <input id="daysago-picker" type="number" style="display: none;" min="1" max="1000" value="1">
+                    <select id="first-seen-modifier" style="display: none;">
+                        <option value="+">or newer</option>
+                        <option value="-">or older</option>
+                        <option value="none">exactly</option>
+                    </select>
+                </div>
+                <span id="first-seen-helper" class="help-text field-help"></span>
+            </div>
+            <div class="search-actions">
+                <label aria-hidden="true">&nbsp;</label>
+                <div class="actions-row">
+                    <button id="search-button"><i class="fa fa-plus"></i> Search &amp; add</button>
+                    <button id="fetch-button" class="secondary" title="Search, add to the set and download the samples"><i class="fa fa-download"></i> Fetch &amp; add</button>
+                </div>
+            </div>
+        </div>
+        <div class="search-summary">
+            <span class="query-copy">
+                <code id="search-query-preview"></code>
+                <i id="copy-query-button" class="fa fa-copy copy-icon" role="button"></i>
+            </span>
+        </div>
+        </div>
+<div id="hashes-modal" class="sample-source-panel" role="tabpanel" aria-labelledby="add-hashes-button" hidden>
+    <div class="download-modal source-form" aria-labelledby="hashes-title">
+        <h3 id="hashes-title">Add hashes to this sample set</h3>
+        <p class="helper-text">Paste SHA256 hashes or a report containing them. We check VirusTotal and add found files
+            with their metadata. Surrounding text and duplicate hashes are skipped. Requires your VT API key.</p>
+        <label for="hashes-input">Hashes or report text</label>
+        <textarea id="hashes-input" rows="6" spellcheck="false" placeholder="Paste hashes, filenames, descriptions…"></textarea>
+        <p id="hashes-feedback" class="helper-text" role="status" aria-live="polite"></p>
+        <ul id="hashes-preview" aria-label="Extracted SHA256 hashes"></ul>
+        <details id="hashes-results" hidden>
+            <summary>Lookup results</summary>
+            <pre id="hashes-results-text"></pre>
+            <button id="hashes-copy-unresolved" type="button" class="secondary" hidden>Copy unresolved hashes</button>
+        </details>
+        <div class="download-modal-actions">
+            <button id="hashes-cancel" type="button" class="secondary">Clear</button>
+            <button id="hashes-submit" type="button" disabled><i class="fa fa-plus"></i> Check VT &amp; add</button>
+        </div>
+    </div>
+</div>
+<div id="import-modal" class="sample-source-panel" role="tabpanel" aria-labelledby="import-button" hidden>
+    <div class="download-modal source-form" aria-labelledby="import-title">
+        <h3 id="import-title">Add local files to this sample set</h3>
+        <p class="helper-text">Files stay where they are; the set records each file's path, SHA256 and size (first seen and
+            positives are n/a). Scanning reads the files from disk, and DSX/A fills in their file type.</p>
+        <label for="import-path">Folder or file</label>
+        <input type="text" id="import-path" placeholder="/path/to/samples" autocomplete="off" spellcheck="false">
+        <div id="import-sources" class="import-sources" style="display: none;">
+            <button id="import-choose-folder" type="button" class="secondary"><i class="fa fa-folder-open"></i> Choose folder…</button>
+            <button id="import-choose-files" type="button" class="secondary"><i class="fa fa-files-o"></i> Choose files…</button>
+        </div>
+        <div id="import-selection" class="import-selection"></div>
+        <label class="download-modal-checkbox">
+            <input type="checkbox" id="import-recursive" checked>
+            Include subfolders
+        </label>
+        <span id="import-path-help" class="help-text">A path on the machine running Sample Collector.</span>
+        <div class="download-modal-actions">
+            <button id="import-cancel" type="button" class="secondary">Clear</button>
+            <button id="import-submit" type="button"><i class="fa fa-plus"></i> Add files</button>
+        </div>
+    </div>
+</div>
+    </div>
+    <div id="content-results" class="body-grid__content">
+        <div class="set-header">
+            <i class="fa fa-flask" aria-hidden="true"></i>
+            <input type="text" id="set-name" placeholder="Untitled sample set" autocomplete="off" title="Sample set name">
+            <span id="set-dirty" class="set-badge" style="display: none;">unsaved</span>
+            <div class="set-file-actions">
+                <button id="open-set-button" class="secondary" type="button"><i class="fa fa-folder-open-o"></i> Open…</button>
+                <button id="save-set-button" type="button"><i class="fa fa-save"></i> Save</button>
+                <button id="clear-set-button" class="secondary" type="button" title="Start a new, empty sample set"><i class="fa fa-file-o"></i> New</button>
+            </div>
+        </div>
+        <div id="set-stats" class="set-stats"></div>
+        <details id="set-searches" style="display: none;">
+            <summary id="set-searches-summary"></summary>
+            <ol id="set-searches-list"></ol>
+        </details>
+        <p id="fetch-summary" class="helper-text"></p>
+        <div class="results-actions">
+            <button id="scan-selected-button"><i class="fa fa-shield"></i> Send selected to scanner</button>
+            <button id="dianna-selected-button" class="secondary" title="Upload the selected samples to DIANNA for AI analysis (uses DIANNA quota)"><i class="fa fa-magic"></i> Send selected to DIANNA</button>
+            <button id="download-selected-button" class="secondary"><i class="fa fa-download"></i> Download selected</button>
+            <button id="export-button" class="secondary" type="button" title="Export the selected rows (or all rows shown, if none are selected) as CSV"><i class="fa fa-file-text-o"></i> Export CSV</button>
+            <button id="remove-selected-button" class="danger" type="button"><i class="fa fa-trash-o"></i> Remove selected</button>
+            <span id="selection-count" class="selection-count"></span>
+            <span class="spacer"></span>
+            <button id="reveal-folder-button" class="secondary" type="button" style="display: none;"><i class="fa fa-folder-open"></i> Show in Finder</button>
+        </div>
+        <div class="table-toolbar">
+            <div class="table-filter">
+                <i class="fa fa-filter" aria-hidden="true"></i>
+                <input type="text" id="table-filter" placeholder="Filter by hash, file name or type" autocomplete="off" spellcheck="false">
+            </div>
+            <span id="filter-status" class="filter-status"></span>
+        </div>
+        <div class="results-table-wrap">
+            <table id="results-table">
+                <colgroup>
+                    <col style="width: 38px">
+                    <col style="width: 150px">
+                    <col style="width: 170px">
+                    <col style="width: 515px">
+                    <col>
+                    <col style="width: 110px">
+                    <col style="width: 165px">
+                    <col style="width: 90px">
+                </colgroup>
+                <thead>
+                <tr>
+                    <th style="text-align: left;"><input type="checkbox" id="select-all-results"></th>
+                    <th data-sort="verdict" aria-sort="none" title="Sort by verdict">DSX/A Verdict</th>
+                    <th data-sort="dianna" aria-sort="none" title="Sort by DIANNA result">DIANNA</th>
+                    <th data-sort="sha256_hash" aria-sort="none" title="Sort by SHA256">SHA256</th>
+                    <th data-sort="file_name" aria-sort="none" title="Sort by file name">File Name</th>
+                    <th data-sort="file_type" aria-sort="none" title="Sort by type">Type</th>
+                    <th data-sort="first_seen" aria-sort="none" title="Sort by first seen">First Seen</th>
+                    <th data-sort="positives" aria-sort="none" title="Sort by positives">Positives</th>
+                </tr>
+                </thead>
+                <tbody id="results-table-body"></tbody>
+            </table>
+        </div>
+        <details id="result-debug" style="margin-top: 10px; display: none;">
+            <summary class="helper-text">Details (raw response)</summary>
+            <pre id="fetch-manifest"></pre>
+        </details>
+    </div>
+<div id="download-selected-modal" class="download-modal-backdrop" role="presentation">
+    <div class="download-modal" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+        <h3 id="download-modal-title">Download selected samples</h3>
+        <p class="helper-text">Configure the names and destination before downloading the selected rows.</p>
+
+        <label for="download-modal-name-format">File name format</label>
+        <input type="text" id="download-modal-name-format" value="{file_hash}" autocomplete="off" spellcheck="false">
+        <div id="name-format-chips" class="name-chips"></div>
+        <div id="name-format-feedback" class="name-feedback"></div>
+        <div class="name-preview">
+            <div class="name-preview-label">Resulting file names</div>
+            <ul id="name-format-preview"></ul>
+        </div>
+
+        <label for="download-modal-folder">Download folder</label>
+        <div class="folder-picker">
+            <input type="text" id="download-modal-folder" value="SC_DOWNLOADS" autocomplete="off">
+            <button id="download-modal-browse" type="button" class="secondary" style="display: none;"><i class="fa fa-folder-open"></i> Choose…</button>
+        </div>
+        <span id="download-modal-folder-help" class="help-text">This is a folder on the machine running Sample Collector, not your browser’s local computer.</span>
+
+        <div id="download-modal-zip-option">
+            <label class="download-modal-checkbox">
+                <input type="checkbox" id="download-modal-zip" checked>
+                Download as ZIP to this browser
+            </label>
+            <span class="help-text">The ZIP is created temporarily on the server and downloaded to your browser. The folder above is used only when this is unchecked.</span>
+        </div>
+
+        <div class="download-modal-actions">
+            <button id="download-modal-cancel" type="button" class="secondary">Cancel</button>
+            <button id="download-modal-submit" type="button"><i class="fa fa-download"></i> Download</button>
+        </div>
+    </div>
+</div>
+<div id="dsxa-modal" class="download-modal-backdrop" role="presentation">
+    <div class="download-modal dianna-modal" role="dialog" aria-modal="true" aria-labelledby="dsxa-title">
+        <h3 id="dsxa-title">DSX/A verdict</h3>
+        <dl id="dsxa-meta" class="dianna-meta"></dl>
+        <div class="download-modal-actions">
+            <button id="dsxa-copy" type="button" class="secondary"><i class="fa fa-clipboard"></i> Copy details</button>
+            <button id="dsxa-close" type="button">Close</button>
+        </div>
+    </div>
+</div>
+<div id="dianna-modal" class="download-modal-backdrop" role="presentation">
+    <div class="download-modal dianna-modal" role="dialog" aria-modal="true" aria-labelledby="dianna-title">
+        <h3 id="dianna-title">DIANNA analysis</h3>
+        <dl id="dianna-meta" class="dianna-meta"></dl>
+        <div id="dianna-threats" class="dianna-threats"></div>
+        <div id="dianna-analysis" class="dianna-analysis"></div>
+        <div class="download-modal-actions">
+            <button id="dianna-copy" type="button" class="secondary"><i class="fa fa-clipboard"></i> Copy analysis</button>
+            <button id="dianna-close" type="button">Close</button>
+        </div>
+    </div>
+</div>
+<div id="open-set-modal" class="download-modal-backdrop" role="presentation">
+    <div class="download-modal" role="dialog" aria-modal="true" aria-labelledby="open-set-title">
+        <h3 id="open-set-title">Open sample set</h3>
+        <p class="helper-text">Opening a set replaces the current one.</p>
+        <ul id="set-list" class="set-list"></ul>
+        <div class="download-modal-actions">
+            <button id="open-set-cancel" type="button" class="secondary">Close</button>
+        </div>
+    </div>
+</div>
+</body>
+
+<script type='module'>
+    import { extractSha256 } from '/static/js/hash_import.mjs';
+    // import Config from '../static/js/config.js'; // this type of file path works so that an IDE can autocomplete
+    // Javascript (note that cfg.js is located at ../static/js locally), and it resolves when imported as a webpage
+    // since FlaskAPI is configured to interpret the '/static' to the right directory:
+    //apps = FastAPI()
+    //apps.mount("/static", StaticFiles(directory="static", html=True), name="static")
+
+    // const config = new Config();
+    let globalConfig = null;
+    let currentResults = [];
+    let currentRepository = 'VT3';
+    let sampleImportBusy = false;
+
+    const contentSearch = document.getElementById('content-search');
+    const contentResults = document.getElementById('content-results');
+
+    const configVTKey = document.getElementById('vt-api-key');
+
+    const sampleSize = document.getElementById('sample-size');
+    const sampleSizeHelper = document.getElementById('sample-size-helper');
+
+    const firstSeen = document.getElementById('first-seen');
+    const firstSeenDaysAgoPicker = document.getElementById('daysago-picker');
+    const firstSeenModifier = document.getElementById('first-seen-modifier');
+    const firstSeenHelper = document.getElementById('first-seen-helper');
+
+    const fileType = document.getElementById('file-type');
+    const fileSizeNumber = document.getElementById('file-size-number');
+    const fileSizeUnit = document.getElementById('file-size-unit');
+    const fileSizeQuantifier = document.getElementById('file-size-quantifier');
+
+    const positives = document.getElementById('positives');
+    const positivesModifier = document.getElementById('positives-modifier')
+
+    const searchButton = document.getElementById('search-button');
+    const fetchButton = document.getElementById('fetch-button');
+    const downloadSelectedButton = document.getElementById('download-selected-button');
+    const scanSelectedButton = document.getElementById('scan-selected-button');
+    const downloadNameFormat = document.getElementById('download-name-format');
+    const downloadSelectedModal = document.getElementById('download-selected-modal');
+    const downloadModalNameFormat = document.getElementById('download-modal-name-format');
+    const downloadModalFolder = document.getElementById('download-modal-folder');
+    const downloadModalZip = document.getElementById('download-modal-zip');
+    const downloadModalCancel = document.getElementById('download-modal-cancel');
+    const downloadModalSubmit = document.getElementById('download-modal-submit');
+    const downloadModalBrowse = document.getElementById('download-modal-browse');
+    const revealFolderButton = document.getElementById('reveal-folder-button');
+    let lastDownloadFolder = null;
+
+    /**
+     * Event Handlers
+     */
+    window.onload = function () {
+        console.log('Loading...');
+        fetchFileTypes();
+        fetchConfig();  // DIANNA pacing reads globalConfig; until it arrives the default limit applies
+        updateFirstSeenHelperMsg();
+        restoreWorkingSet();
+        if (isDesktopApp()) applyDesktopMode();
+        window.addEventListener('pywebviewready', applyDesktopMode);  // pywebview may inject after onload
+        const storedFormat = localStorage.getItem('se_tools_download_name_format');
+        if (storedFormat && storedFormat.trim().length > 0) {
+            downloadNameFormat.value = storedFormat;
+        }
+    }
+
+    // Events related to toggling the settings sidebar
+    document.addEventListener('DOMContentLoaded', function() {
+        const settingsGear = document.querySelector('.settings-gear');
+        const settingsSidebar = document.querySelector('.settings-sidebar');
+        const testResult = document.getElementById('test-result');
+        if (!testResult.classList.contains('success-message') && !testResult.classList.contains('failure-message')) {
+            testResult.textContent = '';
+            testResult.className = 'test-result faded-message';
+        }
+
+        // Toggle settings sidebar
+        settingsGear.addEventListener('click', function() {
+            settingsSidebar.classList.toggle('active');
+            fetchConfig(); // Fetch current folder setting
+            testResult.textContent = "";
+        });
+
+        // Close settings when clicking outside
+        document.addEventListener('click', function(event) {
+            if (!settingsSidebar.contains(event.target) && !settingsGear.contains(event.target) && settingsSidebar.classList.contains('active')) {
+                settingsSidebar.classList.remove('active');
+            }
+        });
+
+        // Close settings on ESC key
+        document.addEventListener('keydown', function(event) {
+        if (event.key === "Escape" && settingsSidebar.classList.contains('active')) {
+            settingsSidebar.classList.remove('active');
+        }
+        if (event.key === "Escape" && downloadSelectedModal.classList.contains('active')) {
+            closeDownloadSelectedModal();
+        }
+        if (event.key === "Escape" && dsxaModal.classList.contains('active')) {
+            dsxaModal.classList.remove('active');
+        }
+        if (event.key === "Escape" && diannaModal.classList.contains('active')) {
+            diannaModal.classList.remove('active');
+        }
+        if (event.key === "Escape" && openSetModalEl.classList.contains('active')) {
+            closeOpenSetModal();
+        }
+
+        });
+    });
+
+    // Add event listeners to revert test message when input is edited
+    ['scan-auth-token', 'protected-entity'].forEach(id => document.getElementById(id).addEventListener('input', () => {
+        document.getElementById('test-result').textContent = '';
+    }));
+    document.querySelectorAll('.token-clear').forEach(button => button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.target);
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+        input.focus();
+    }));
+    document.querySelectorAll('.token-show').forEach(button => button.addEventListener('click', () => {
+        const input = document.getElementById(button.dataset.target);
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        button.textContent = show ? 'Hide' : 'Show';
+    }));
+    ['dianna-url', 'dianna-token', 'dianna-msp'].forEach(id => document.getElementById(id).addEventListener('input', () => {
+        document.getElementById('dianna-test-result').textContent = '';
+    }));
+    document.getElementById('scan-auth-token-clear').addEventListener('click', () => {
+        const token = document.getElementById('scan-auth-token');
+        token.value = '';
+        token.dispatchEvent(new Event('input'));
+        token.focus();
+    });
+    document.getElementById('scan-auth-token-show').addEventListener('click', event => {
+        const token = document.getElementById('scan-auth-token');
+        const show = token.type === 'password';
+        token.type = show ? 'text' : 'password';
+        event.target.textContent = show ? 'Hide' : 'Show';
+    });
+    document.getElementById('scan-binary').addEventListener('input', function () {
+        const testResult = document.getElementById('test-result');
+        testResult.textContent = '';
+        testResult.className = 'test-result faded-message'; // Revert to click-to-test when input changes
+    });
+
+    // Tests the values currently in Settings (saved or not); the token goes in the request body, not the URL.
+    async function testDPAConnection() {
+        const testResult = document.getElementById('test-result');
+        testResult.textContent = 'Testing...';
+        testResult.className = 'test-result faded-message';
+        try {
+            const response = await fetch('/test_dpa_connection', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    scan_binary_url: document.getElementById('scan-binary').value.trim() || null,
+                    scan_auth_token: document.getElementById('scan-auth-token').value.trim() || null,
+                    protected_entity: Number(document.getElementById('protected-entity').value) || null,
+                })
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            testResult.textContent = (await response.json()).message;
+            testResult.className = 'test-result success-message';
+        } catch (error) {
+            testResult.textContent = error.message;
+            testResult.className = 'test-result failure-message';
+        }
+    }
+
+    function closeSettings() {
+        document.querySelector('.settings-sidebar').classList.remove('active');
+    }
+
+
+
+    /**
+    const fileInputLabel = document.getElementById('fileInputLabel')
+    fileInputLabel.addEventListener('click', function() {
+        document.getElementById('fileInput').click();
+    });
+    const fileInput = document.getElementById('fileInput')
+    fileInput.addEventListener('change', (event) => {
+      const folders = event.target.file_paths;
+      console.log('Selected folders:', folders);
+      // Do something with the selected folders
+    });
+    */
+
+
+    /**
+     * Search content handlers and helpers
+     */
+    firstSeen.addEventListener('change', function (event) {
+        if (this.value === 'daysago') {
+            firstSeenDaysAgoPicker.style.display = 'inline';
+            firstSeenDaysAgoPicker.focus();
+            firstSeenModifier.style.display = 'inline';
+        } else {
+            firstSeenDaysAgoPicker.style.display = 'none';
+            firstSeenModifier.style.display = 'none';
+        }
+
+        updateFirstSeenHelperMsg();
+    });
+
+    firstSeenDaysAgoPicker.addEventListener('change', function(event) {
+        updateFirstSeenHelperMsg();
+    });
+
+    firstSeenModifier.addEventListener('change', function(event) {
+        updateFirstSeenHelperMsg();
+    });
+
+    positives.addEventListener('change', function () {
+      if (positives.value > positives.max) {
+        positives.value = positives.max;
+      }
+    });
+
+    sampleSize.addEventListener('change', function (event) {
+        let val = Number(event.target.value);
+        if (!(val > 0)) {
+            sampleSizeHelper.className = 'helper-text field-help helper-text-error';
+            sampleSizeHelper.innerText = 'Samples must be a number greater than 0.';
+        }
+        else if (sampleSizeHelper.classList.contains('helper-text-error')) {
+            sampleSizeHelper.className = 'helper-text field-help';
+            sampleSizeHelper.innerText = '';
+        }
+    });
+
+    ['sample-size', 'file-type', 'positives', 'positives-modifier', 'file-size-number', 'file-size-unit',
+        'file-size-quantifier', 'daysago-picker', 'first-seen-modifier']
+        .forEach(id => document.getElementById(id).addEventListener('input', updateFirstSeenHelperMsg));
+
+    searchButton.addEventListener('click', function () {
+        postSearch();
+    });
+    fetchButton.addEventListener('click', function () {
+        postFetch();
+    });
+    downloadSelectedButton.addEventListener('click', function () {
+        openDownloadSelectedModal();
+    });
+    downloadModalCancel.addEventListener('click', closeDownloadSelectedModal);
+    downloadModalBrowse.addEventListener('click', async function () {
+        const folder = await window.pywebview.api.choose_folder(downloadModalFolder.value);
+        if (folder) downloadModalFolder.value = folder;
+    });
+    revealFolderButton.addEventListener('click', function () {
+        if (lastDownloadFolder) window.pywebview.api.reveal_folder(lastDownloadFolder);
+    });
+    downloadModalSubmit.addEventListener('click', submitDownloadSelected);
+    downloadSelectedModal.addEventListener('click', function (event) {
+        if (event.target === downloadSelectedModal) closeDownloadSelectedModal();
+    });
+    scanSelectedButton.addEventListener('click', function () {
+        scanSelected();
+    });
+
+    /**
+     * Results table, virtualized: every row lives in tableRows (currentResults), but only the rows scrolled into view
+     * plus an overscan margin exist in the DOM, so 10K+ row sets stay responsive. Selection is tracked by hash in
+     * `selection` rather than by checkbox state, because most rows have no checkbox at any given moment.
+     */
+    const ROW_HEIGHT = 30;
+    const ROW_OVERSCAN = 20;
+    const resultsTableBody = document.getElementById('results-table-body');
+    const resultsWrap = document.querySelector('.results-table-wrap');
+    const selection = new Set();
+    let tableRows = [];
+    let indexByHash = new Map();
+    let renderedRange = [-1, -1];
+    let selectionAnchorHash = null;
+
+    document.getElementById('select-all-results').addEventListener('change', function(event) {
+        if (event.target.checked) tableRows.forEach(item => selection.add(item.sha256_hash));
+        else selection.clear();
+        refreshRenderedSelection();
+        updateSelectionState();
+    });
+
+    let scrollRenderPending = false;
+    function scheduleVisibleRender() {
+        if (scrollRenderPending) return;
+        scrollRenderPending = true;
+        requestAnimationFrame(() => {
+            scrollRenderPending = false;
+            renderVisibleRows();
+        });
+    }
+    resultsWrap.addEventListener('scroll', scheduleVisibleRender);
+    window.addEventListener('resize', scheduleVisibleRender);
+
+    /**
+     * Row selection: click a row (or its checkbox) to toggle it; shift-click another row to give every row in between
+     * the same new state, selecting or deselecting the range (including rows scrolled out of view).
+     */
+    resultsTableBody.addEventListener('mousedown', event => {
+        if (event.shiftKey) event.preventDefault();  // keep shift-click from highlighting text
+    });
+
+    resultsTableBody.addEventListener('click', event => {
+        const row = event.target.closest('tr');
+        const checkbox = row && row.querySelector('.result-select');
+        if (!checkbox) return;
+        const onCheckbox = event.target === checkbox;
+        // dragging across a hash to copy it ends in a click; don't treat that as a toggle
+        if (!onCheckbox && String(window.getSelection())) return;
+
+        const hash = row.dataset.hash;
+        const newState = onCheckbox ? checkbox.checked : !selection.has(hash);  // the checkbox has already toggled itself
+        const anchorIndex = indexByHash.get(selectionAnchorHash);
+        if (event.shiftKey && anchorIndex !== undefined) {
+            const clickedIndex = indexByHash.get(hash);
+            for (let i = Math.min(anchorIndex, clickedIndex); i <= Math.max(anchorIndex, clickedIndex); i++) {
+                setSelected(tableRows[i].sha256_hash, newState);
+            }
+        } else {
+            setSelected(hash, newState);
+        }
+        selectionAnchorHash = hash;
+        refreshRenderedSelection();
+        updateSelectionState();
+    });
+
+    function setSelected(hash, selected) {
+        if (selected) selection.add(hash);
+        else selection.delete(hash);
+    }
+
+    function refreshRenderedSelection() {
+        resultsTableBody.querySelectorAll('tr[data-hash]').forEach(row => {
+            const selected = selection.has(row.dataset.hash);
+            row.classList.toggle('selected', selected);
+            row.querySelector('.result-select').checked = selected;
+        });
+    }
+
+    function updateSelectionState() {
+        const selected = selection.size;
+        const total = tableRows.length;
+        const selectAll = document.getElementById('select-all-results');
+        selectAll.checked = total > 0 && selected === total;
+        selectAll.indeterminate = selected > 0 && selected < total;
+        document.getElementById('selection-count').textContent =
+            selected ? `${selected.toLocaleString()} of ${total.toLocaleString()} selected` : '';
+    }
+
+    /**
+     * Helper functions
+     */
+    function updateFirstSeenHelperMsg() {
+        const daysAgo = firstSeenDaysAgoPicker.value;
+        const days = `${daysAgo} day${daysAgo === '1' ? '' : 's'} ago`;
+        firstSeenHelper.innerText = {
+            newest: `Newest first: walks back from today one day at a time until ${sampleSize.value} are found (up to ${NEWEST_DAYS_BACK} days).`,
+            '+': `First seen ${days} or more recently; up to ${sampleSize.value} samples.`,
+            '-': `First seen ${days} or earlier; up to ${sampleSize.value} samples.`,
+            none: `First seen exactly ${days}; up to ${sampleSize.value} samples.`,
+        }[firstSeen.value === 'newest' ? 'newest' : firstSeenModifier.value];
+        updateSearchQueryPreview();
+    }
+
+    // Standard copy icon that copies `text`; shows a check for a moment. Doesn't toggle table row selection.
+    function copyIcon(text, title) {
+        const icon = document.createElement('i');
+        icon.className = 'fa fa-copy copy-icon';
+        icon.title = title;
+        icon.setAttribute('role', 'button');
+        icon.addEventListener('click', async event => {
+            event.stopPropagation();
+            if (await copyText(text)) {
+                icon.className = 'fa fa-check copy-icon copied';
+                setTimeout(() => { icon.className = 'fa fa-copy copy-icon'; }, 1200);
+            }
+        });
+        return icon;
+    }
+
+    // Clipboard API where available (127.0.0.1 counts as a secure context); execCommand fallback otherwise
+    async function copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (e) {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            const ok = document.execCommand('copy');
+            area.remove();
+            return ok;
+        }
+    }
+
+    document.getElementById('copy-query-button').addEventListener('click', async event => {
+        const icon = event.currentTarget;
+        if (await copyText(document.getElementById('search-query-preview').textContent)) {
+            icon.className = 'fa fa-check copy-icon copied';
+            setTimeout(() => { icon.className = 'fa fa-copy copy-icon'; }, 1200);
+        }
+    });
+
+    function updateSearchQueryPreview() {
+        const search = buildSearchModel();
+        document.getElementById('search-query-preview').textContent = vtQuery(search);
+        // VT search syntax has no sample count, and "newest first" is this app walking back one day at a time
+        const notInVt = [`the sample count (${search.search_limit}) - set the result limit in VirusTotal instead`];
+        if (isNewestSearch(search)) {
+            notInVt.push('"newest first" - this app runs the query one day at a time (fs:0d- AND fs:1d+, then ' +
+                'fs:1d- AND fs:2d+, ...) until it has enough samples');
+        }
+        const tooltip = 'The closest VirusTotal equivalent of this search.\nNot expressible in VirusTotal query syntax:\n' +
+            notInVt.map(line => `- ${line}`).join('\n');
+        document.getElementById('search-query-preview').title = tooltip;
+        document.getElementById('copy-query-button').title = `Copy the VirusTotal query\n\n${tooltip}`;
+    }
+
+    /************************************************************************
+     * API Calls
+     ************************************************************************/
+    function fetchConfig() {
+        fetch('/config')
+                .then(response => response.json())
+                .then(data => {
+                    console.log("Config received: " + data)
+                    globalConfig = data;
+                    const scanner = data.dpa_scan_worker;
+                    document.getElementById('scan-binary').value = scanner.scan_binary_url || '';
+                    document.getElementById('scan-auth-token').value = scanner.scan_auth_token || '';
+                    document.getElementById('protected-entity').value = scanner.protected_entity ?? '';
+                    document.getElementById('scan-concurrency').value = scanner.scan_concurrent_connections || 10;
+                    document.getElementById('scan-verify-tls').checked = !!scanner.verify_tls;
+                    document.getElementById('vt-api-key').value = data.repositories.virustotal.api_key || '';
+                    const dianna = data.dianna || {};
+                    document.getElementById('dianna-url').value = dianna.base_url || '';
+                    document.getElementById('dianna-token').value = dianna.api_token || '';
+                    document.getElementById('dianna-msp').value = dianna.msp_id ?? '';
+                    document.getElementById('dianna-concurrency').value = dianna.concurrent_uploads || 3;
+                    document.getElementById('dianna-max-in-flight').value = dianna.max_in_flight || 5;
+                })
+                .catch(error => console.error('Failed to fetch settings:', error));
+    }
+
+    function fetchFileTypes() {
+        fetch('/file_types')
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('Network response was not ok');
+                    }
+                    return response.json();
+                })
+                .then(json => {
+                    for (const file_type of json['file_types']) {
+                        let option = document.createElement('option');
+                        option.value = file_type;
+                        option.text = file_type;
+                        fileType.add(option);
+                    }
+                    updateSearchQueryPreview();
+                })
+                .catch(error => {
+                    console.error('There has been a problem with your fetch operation:', error);
+                });
+    }
+
+    function putConfig() {
+        if (!globalConfig) {
+            fetchConfig();
+            return;
+        }
+        // Update specific parts of the global configuration
+        const scanner = globalConfig.dpa_scan_worker;
+        scanner.scan_binary_url = document.getElementById('scan-binary').value.trim();
+        scanner.scan_auth_token = document.getElementById('scan-auth-token').value.trim() || null;
+        scanner.protected_entity = Number(document.getElementById('protected-entity').value) || null;
+        scanner.scan_concurrent_connections = Math.max(1, Number(document.getElementById('scan-concurrency').value) || 10);
+        scanner.verify_tls = document.getElementById('scan-verify-tls').checked;
+        globalConfig.repositories.virustotal.api_key = document.getElementById('vt-api-key').value;
+        globalConfig.dianna = {
+            ...(globalConfig.dianna || {}),
+            base_url: document.getElementById('dianna-url').value.trim() || null,
+            api_token: document.getElementById('dianna-token').value.trim() || null,
+            msp_id: Number(document.getElementById('dianna-msp').value) || null,
+            concurrent_uploads: Math.max(1, Number(document.getElementById('dianna-concurrency').value) || 3),
+            max_in_flight: Math.max(1, Number(document.getElementById('dianna-max-in-flight').value) || 5),
+        };
+
+        // the desktop app (pywebview) owns its config file, so persist there; the shared webapp stays in-memory only
+        const persist = isDesktopApp();
+        fetch(`/config?persist=${persist}`, {
+            method: 'PUT', // Use PUT if updating the entire resource
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(globalConfig) // Send the entire updated configuration
+        })
+                .then(response => {
+                    if (response.ok) {
+                        console.log('Settings updated successfully!');
+                    } else {
+                        console.log('Failed to update settings');
+                    }
+                })
+                .catch(error => console.error('Failed to update settings:', error));
+        localStorage.setItem('se_tools_download_name_format', downloadNameFormat.value || '{file_hash}');
+        closeSettings();
+    }
+
+    function isDesktopApp() {
+        return typeof window.pywebview !== 'undefined';
+    }
+
+    // In the desktop app the server runs on this machine, so samples go straight to a folder picked here
+    // and the browser ZIP option is unnecessary.
+    function applyDesktopMode() {
+        document.getElementById('save-settings-note').textContent = 'Saved settings are kept between launches.';
+        document.getElementById('download-modal-zip-option').style.display = 'none';
+        document.getElementById('download-modal-folder-help').textContent = 'Samples are saved directly into this folder.';
+        downloadModalBrowse.style.display = '';
+    }
+
+    async function getDownloadFolder() {
+        const stored = localStorage.getItem('se_tools_download_folder');
+        if (stored) return stored;
+        if (isDesktopApp()) return await window.pywebview.api.default_download_folder();
+        return 'SC_DOWNLOADS';
+    }
+
+    function showRevealFolder(folder) {
+        if (!isDesktopApp() || !folder) return;
+        lastDownloadFolder = folder;
+        revealFolderButton.style.display = '';
+    }
+
+    function getDownloadNameFormat() {
+        const value = (downloadNameFormat.value || '').trim();
+        if (!value) return '{file_hash}';
+        return value;
+    }
+
+    async function openDownloadSelectedModal() {
+        if (getSelectedHashes().length === 0) {
+            document.getElementById('fetch-summary').textContent = 'No rows selected.';
+            return;
+        }
+        downloadModalNameFormat.value = getDownloadNameFormat();
+        downloadModalFolder.value = await getDownloadFolder();
+        downloadModalZip.checked = !isDesktopApp() && localStorage.getItem('se_tools_download_zip') !== 'false';
+        downloadSelectedModal.classList.add('active');
+        nameFormatCaret = null;
+        updateNameFormatPreview();
+        downloadModalNameFormat.focus();
+    }
+
+    function closeDownloadSelectedModal() {
+        downloadSelectedModal.classList.remove('active');
+    }
+
+    function submitDownloadSelected() {
+        if (updateNameFormatPreview().errors.length) {
+            downloadModalNameFormat.focus();
+            return;
+        }
+        const filenameFormat = (downloadModalNameFormat.value || '').trim() || '{file_hash}';
+        const downloadFolder = (downloadModalFolder.value || '').trim() || 'SC_DOWNLOADS';
+        const downloadAsZip = !isDesktopApp() && downloadModalZip.checked;
+        localStorage.setItem('se_tools_download_name_format', filenameFormat);
+        localStorage.setItem('se_tools_download_folder', downloadFolder);
+        if (!isDesktopApp()) localStorage.setItem('se_tools_download_zip', String(downloadAsZip));
+        downloadNameFormat.value = filenameFormat;
+        closeDownloadSelectedModal();
+        if (downloadAsZip) {
+            downloadSelectedAsZip(filenameFormat);
+        } else {
+            downloadSelected(filenameFormat, downloadFolder);
+        }
+    }
+
+    // results is the whole set; the table shows tableRows, its filtered and sorted view (see applyTableView)
+    function renderResultsTable(results) {
+        allRows = results;
+        // per-hash index so streaming verdicts update rows without searching the whole set
+        resultByHash = new Map(results.map(item => [item.sha256_hash, item]));
+        applyTableView();
+    }
+
+    /************************************************************************
+     * Sorting and filtering (view only: the set keeps its own row order)
+     ************************************************************************/
+    let allRows = [];
+    const tableView = { text: '', categories: new Set(), sortKey: null, sortDir: 1 };
+    // grouping order for the verdict column: what needs attention first, unscanned last
+    const VERDICT_SORT_ORDER = ['malicious', 'non_compliant', 'encrypted', 'benign', 'unsupported', 'not_scanned',
+        'unknown', 'error', 'not_found', 'pending', 'unscanned'];
+
+    function rowCategory(item) {
+        return item.dsxa && item.dsxa.category !== 'pending' ? item.dsxa.category : 'unscanned';
+    }
+
+    function rowSortValue(item, key) {
+        switch (key) {
+            case 'verdict': {
+                const rank = VERDICT_SORT_ORDER.indexOf(rowCategory(item));
+                return rank === -1 ? VERDICT_SORT_ORDER.length : rank;
+            }
+            case 'dianna': {
+                if (!item.dianna) return null;
+                const rank = DIANNA_SORT_ORDER.indexOf(item.dianna.category);
+                const top = (item.dianna.threat_types || [])[0];
+                // malicious rows: higher top-threat probability first
+                return (rank === -1 ? DIANNA_SORT_ORDER.length : rank) * 1000 + (top ? 100 - top.probability : 100);
+            }
+            case 'positives': {
+                const match = /^\s*(\d+)/.exec(item.last_analysis_stats || '');
+                return match ? Number(match[1]) : null;
+            }
+            case 'file_name':
+                return item.file_name ? (item.file_name + (item.local_path && item.file_ext ? `.${item.file_ext}` : '')).toLowerCase() : null;
+            default:
+                return item[key] ? String(item[key]).toLowerCase() : null;
+        }
+    }
+
+    function applyTableView({ keepScroll = false } = {}) {
+        const text = tableView.text.trim().toLowerCase();
+        let rows = allRows.filter(item =>
+            (!tableView.categories.size || tableView.categories.has(rowCategory(item))) &&
+            (!text || [item.sha256_hash, item.file_name, item.file_ext, item.file_type, item.local_path]
+                .some(value => value && String(value).toLowerCase().includes(text))));
+        if (tableView.sortKey) {
+            const key = tableView.sortKey;
+            const dir = tableView.sortDir;
+            rows = rows.map((item, index) => ({ item, index, value: rowSortValue(item, key) }))
+                .sort((a, b) => {
+                    if (a.value === b.value) return a.index - b.index;
+                    if (a.value === null) return 1;   // missing values (n/a, unscanned types) always last
+                    if (b.value === null) return -1;
+                    return (a.value < b.value ? -1 : 1) * dir;
+                })
+                .map(entry => entry.item);
+        }
+        tableRows = rows;
+        indexByHash = new Map(rows.map((item, index) => [item.sha256_hash, index]));
+        // actions apply to what you can see: drop selections the view hides
+        for (const hash of [...selection]) {
+            if (!indexByHash.has(hash)) selection.delete(hash);
+        }
+        if (!keepScroll) resultsWrap.scrollTop = 0;
+        renderedRange = [-1, -1];
+        renderVisibleRows();
+        updateSelectionState();
+        updateFilterStatus();
+    }
+
+    function updateFilterStatus() {
+        const status = document.getElementById('filter-status');
+        status.textContent = '';
+        const filtered = tableView.text.trim() || tableView.categories.size;
+        if (!filtered) return;
+        status.append(`Showing ${tableRows.length.toLocaleString()} of ${allRows.length.toLocaleString()} · `);
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.textContent = 'Clear filters';
+        clear.addEventListener('click', clearTableFilters);
+        status.appendChild(clear);
+    }
+
+    function clearTableFilters() {
+        tableView.text = '';
+        tableView.categories.clear();
+        document.getElementById('table-filter').value = '';
+        updateSetHeader();
+        applyTableView();
+    }
+
+    function toggleCategoryFilter(category) {
+        if (tableView.categories.has(category)) tableView.categories.delete(category);
+        else tableView.categories.add(category);
+        updateSetHeader();
+        applyTableView();
+    }
+
+    let filterTimer = null;
+    document.getElementById('table-filter').addEventListener('input', event => {
+        clearTimeout(filterTimer);
+        filterTimer = setTimeout(() => {
+            tableView.text = event.target.value;
+            applyTableView();
+        }, 120);
+    });
+
+    document.querySelectorAll('#results-table th[data-sort]').forEach(th => th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        // ascending -> descending -> original order
+        if (tableView.sortKey !== key) {
+            tableView.sortKey = key;
+            tableView.sortDir = 1;
+        } else if (tableView.sortDir === 1) {
+            tableView.sortDir = -1;
+        } else {
+            tableView.sortKey = null;
+        }
+        document.querySelectorAll('#results-table th[data-sort]').forEach(other => other.setAttribute('aria-sort',
+            other.dataset.sort === tableView.sortKey ? (tableView.sortDir === 1 ? 'ascending' : 'descending') : 'none'));
+        applyTableView();
+    }));
+
+    function renderVisibleRows() {
+        const total = tableRows.length;
+        const viewportHeight = resultsWrap.clientHeight || 600;
+        const first = Math.max(0, Math.floor(resultsWrap.scrollTop / ROW_HEIGHT) - ROW_OVERSCAN);
+        const last = Math.min(total, first + Math.ceil(viewportHeight / ROW_HEIGHT) + 2 * ROW_OVERSCAN);
+        if (first === renderedRange[0] && last === renderedRange[1]) return;
+        renderedRange = [first, last];
+
+        verdictCellByHash = new Map();
+        typeCellByHash = new Map();
+        diannaCellByHash = new Map();
+        const fragment = document.createDocumentFragment();
+        fragment.appendChild(spacerRow(first * ROW_HEIGHT));
+        for (let i = first; i < last; i++) fragment.appendChild(buildResultRow(tableRows[i]));
+        fragment.appendChild(spacerRow((total - last) * ROW_HEIGHT));
+        resultsTableBody.replaceChildren(fragment);
+    }
+
+    function spacerRow(height) {
+        const row = document.createElement('tr');
+        row.className = 'spacer-row';
+        const cell = document.createElement('td');
+        cell.colSpan = 8;
+        cell.style.height = `${height}px`;
+        row.appendChild(cell);
+        if (!height) row.style.display = 'none';
+        return row;
+    }
+
+    // values come from VT or file names and are attacker-controlled, so never render them as HTML
+    function buildResultRow(item) {
+        const selected = selection.has(item.sha256_hash);
+        const row = document.createElement('tr');
+        row.dataset.hash = item.sha256_hash;
+        if (selected) row.className = 'selected';
+
+        const selectCell = document.createElement('td');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.className = 'result-select';
+        checkbox.checked = selected;
+        selectCell.appendChild(checkbox);
+        row.appendChild(selectCell);
+
+        const verdictCell = document.createElement('td');
+        renderVerdict(verdictCell, item.dsxa, item);
+        row.appendChild(verdictCell);
+        verdictCellByHash.set(item.sha256_hash, verdictCell);
+
+        const diannaCell = document.createElement('td');
+        renderDianna(diannaCell, item);
+        row.appendChild(diannaCell);
+        diannaCellByHash.set(item.sha256_hash, diannaCell);
+
+        ['sha256_hash', 'file_name', 'file_type', 'first_seen', 'last_analysis_stats'].forEach(field => {
+            const cell = document.createElement('td');
+            if (field === 'sha256_hash') {
+                cell.className = 'hash-cell';
+                const wrap = document.createElement('div');
+                wrap.className = 'hash-wrap';
+                const text = document.createElement('span');
+                text.className = 'hash-text';
+                text.textContent = item.sha256_hash;
+                wrap.append(text, copyIcon(item.sha256_hash, 'Copy SHA256'));
+                cell.appendChild(wrap);
+                cell.title = item.sha256_hash;
+                row.appendChild(cell);
+                return;
+            }
+            if ((item.local_path || item[field] == null) && (field === 'first_seen' || field === 'last_analysis_stats')) {
+                cell.className = 'na-cell';
+                cell.textContent = 'n/a';
+            } else if (item.local_path && field === 'file_name') {
+                const icon = document.createElement('i');
+                icon.className = 'fa fa-hdd-o local-icon';
+                cell.append(icon, item.file_name + (item.file_ext ? `.${item.file_ext}` : ''));
+                cell.title = item.local_path;
+            } else {
+                cell.textContent = item[field] ?? '';
+                if (field === 'file_name' && item.file_name) cell.title = item.file_name;
+            }
+            if (field === 'file_type') typeCellByHash.set(item.sha256_hash, cell);
+            row.appendChild(cell);
+        });
+        return row;
+    }
+
+
+    function parseManifest(manifest) {
+        if (!manifest) return [];
+        if (Array.isArray(manifest)) return manifest;
+        if (typeof manifest === 'string') {
+            try {
+                return JSON.parse(manifest);
+            } catch (e) {
+                return [];
+            }
+        }
+        return [];
+    }
+
+    // selected hashes in table order
+    function getSelectedHashes() {
+        return tableRows.filter(item => selection.has(item.sha256_hash)).map(item => item.sha256_hash);
+    }
+
+    // Full result rows for the selection, so the server can apply {file_name}, {dsxa_verdict}, etc.
+    // The DSX/A category travels in dpa_verdict, the FileInfoModel field the server names files from.
+    function getSelectedFileInfos() {
+        const selected = new Set(getSelectedHashes());
+        return currentResults
+            .filter(item => selected.has(item.sha256_hash))
+            .map(item => ({ ...item, dpa_verdict: scannedCategory(item) }));
+    }
+
+    function scannedCategory(item) {
+        const category = item.dsxa && item.dsxa.category;
+        return category && !['pending', 'error', 'not_found'].includes(category) ? category : null;
+    }
+
+    function appendFileSizeModel(search) {
+        const sizeVal = Number(fileSizeNumber.value);
+        if (!Number.isFinite(sizeVal) || sizeVal <= 0) {
+            return;
+        }
+        search.file_size_models = [
+            {
+                size: sizeVal,
+                byte_size_suffix: fileSizeUnit.value || '',
+                quantifier: fileSizeQuantifier.value || ''
+            }
+        ];
+    }
+
+    function appendPositivesModel(search) {
+        const rawVal = Number(positives.value);
+        if (!Number.isFinite(rawVal) || rawVal < 0) {
+            return;
+        }
+        const boundedVal = Math.min(rawVal, Number(positives.max || 72));
+        const quantifier = (positivesModifier.value === '+' || positivesModifier.value === '-') ? positivesModifier.value : '';
+        search.positive_models = [
+            {
+                positive: boundedVal,
+                quantifier: quantifier
+            }
+        ];
+    }
+
+    function buildSearchModel() {
+        const search = {};
+        search.search_limit = Number(sampleSize.value);
+        search.file_type = fileType.value || 'peexe';
+        search.repositories = [currentRepository];
+        appendFileSizeModel(search);
+        appendPositivesModel(search);
+
+        if (firstSeen.value === 'daysago') {
+            let quantifier = '';
+            if (firstSeenModifier.value === '+' || firstSeenModifier.value === '-') {
+                quantifier = firstSeenModifier.value;
+            }
+            search.first_seen_model = {
+                days_ago_models: [{ days_ago: Number(firstSeenDaysAgoPicker.value), quantifier: quantifier }]
+            };
+        } else {
+            // FirstSeenNewestModel: the server walks back one day at a time (fs:0d- AND fs:1d+, then 1d-/2d+, ...)
+            search.first_seen_model = { days_ago_lower_bound: NEWEST_DAYS_BACK };
+        }
+        return search;
+    }
+
+    // Running requests, shown in the header (progress bar + "label · elapsed" pill) until each one ends.
+    const activities = new Set();
+    let activityTimer = null;
+
+    function startActivity(label) {
+        const activity = { label, started: Date.now() };
+        activities.add(activity);
+        renderActivity();
+        if (!activityTimer) activityTimer = setInterval(renderActivity, 1000);
+        return {
+            update(newLabel) {
+                activity.label = newLabel;
+                renderActivity();
+            },
+            end() {
+                activities.delete(activity);
+                renderActivity();
+            },
+        };
+    }
+
+    function renderActivity() {
+        document.body.classList.toggle('busy', activities.size > 0);
+        if (activities.size === 0) {
+            clearInterval(activityTimer);
+            activityTimer = null;
+            return;
+        }
+        const list = [...activities];
+        const latest = list[list.length - 1];
+        const oldest = Math.min(...list.map(a => a.started));
+        document.getElementById('activity-label').textContent =
+            latest.label + (list.length > 1 ? ` (+${list.length - 1} more)` : '');
+        document.getElementById('activity-elapsed').textContent = formatElapsed(Date.now() - oldest);
+        document.querySelector('.activity-indicator').title = list.map(a => a.label).join('\n');
+    }
+
+    function formatElapsed(ms) {
+        const seconds = Math.floor(ms / 1000);
+        return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+    }
+
+    // Disables a button with a spinner label and registers the work in the header indicator.
+    function setBusy(button, busyHtml, activityLabel) {
+        const idleHtml = button.innerHTML;
+        button.disabled = true;
+        button.innerHTML = busyHtml;
+        const activity = startActivity(activityLabel || button.textContent.trim());
+        return () => {
+            button.disabled = false;
+            button.innerHTML = idleHtml;
+            activity.end();
+        };
+    }
+
+    function addedSummary(verb, found, added) {
+        const skipped = found - added;
+        return `${verb} ${found}; added ${added} new sample(s) to the set` + (skipped ? ` (${skipped} already in it).` : '.');
+    }
+
+    async function postSearch() {
+        const search = buildSearchModel();
+        const summary = document.getElementById('fetch-summary');
+        const done = setBusy(searchButton, '<i class="fa fa-spinner fa-spin"></i> Searching...', 'Searching VirusTotal');
+        summary.textContent = `Searching VirusTotal: ${describeSearch(search)}...`;
+        try {
+            const response = await fetch('/search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify(search),
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const rows = parseManifest(await response.json());
+            const added = addResults(rows, { search, searched_at: new Date().toISOString() });
+            summary.textContent = addedSummary('Search found', rows.length, added);
+            document.getElementById('fetch-manifest').textContent = JSON.stringify(rows, null, 2);
+        } catch (error) {
+            summary.textContent = `Search failed: ${error.message}`;
+        } finally {
+            done();
+        }
+    }
+
+    async function postFetch() {
+        const search = buildSearchModel();
+        const summary = document.getElementById('fetch-summary');
+        const done = setBusy(fetchButton, '<i class="fa fa-spinner fa-spin"></i> Fetching...', 'Searching and downloading');
+        summary.textContent = `Searching and downloading: ${describeSearch(search)}...`;
+        const fetchParams = new URLSearchParams({
+            download_folder: await getDownloadFolder(),
+            filename_format: getDownloadNameFormat()
+        });
+        try {
+            const response = await fetch(`/fetch?${fetchParams.toString()}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify(search),
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const json = await response.json();
+            const rows = parseManifest(json.manifest);
+            const added = addResults(rows, { search, searched_at: new Date().toISOString() });
+            summary.textContent = addedSummary('Fetch found', rows.length, added) +
+                ` Downloaded ${json.downloaded} of ${json.requested} to ${json.download_folder}.`;
+            document.getElementById('fetch-manifest').textContent = json.manifest || '';
+            showRevealFolder(json.download_folder);
+        } catch (error) {
+            summary.textContent = `Fetch failed: ${error.message}`;
+        } finally {
+            done();
+        }
+    }
+
+    async function downloadSelected(filenameFormat = getDownloadNameFormat(), downloadFolder = 'SC_DOWNLOADS') {
+        const selectedHashes = getSelectedHashes();
+        if (selectedHashes.length === 0) {
+            setSummary('No rows selected.');
+            return;
+        }
+        setSummary(`Downloading ${selectedHashes.length} sample(s) to ${downloadFolder}...`);
+        const done = setBusy(downloadSelectedButton, '<i class="fa fa-spinner fa-spin"></i> Downloading...',
+            `Downloading ${selectedHashes.length} sample(s)`);
+        try {
+            const response = await fetch('/results/download', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify({
+                    file_infos: getSelectedFileInfos(),
+                    hashes: selectedHashes,
+                    repository: currentRepository,
+                    download_folder: downloadFolder,
+                    filename_format: filenameFormat
+                })
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const json = await response.json();
+            setSummary(`Download selected complete. Requested ${json.requested}, downloaded ${json.downloaded} to ${json.download_folder}`);
+            document.getElementById('fetch-manifest').textContent = JSON.stringify(json, null, 2);
+            showRevealFolder(json.download_folder);
+        } catch (error) {
+            setSummary(`Download selected failed: ${error.message}`);
+        } finally {
+            done();
+        }
+    }
+
+    async function downloadSelectedAsZip(filenameFormat = getDownloadNameFormat()) {
+        const selectedHashes = getSelectedHashes();
+        if (selectedHashes.length === 0) {
+            setSummary('No rows selected.');
+            return;
+        }
+        setSummary(`Building a ZIP of ${selectedHashes.length} sample(s)...`);
+        const done = setBusy(downloadSelectedButton, '<i class="fa fa-spinner fa-spin"></i> Zipping...',
+            `Building ZIP of ${selectedHashes.length} sample(s)`);
+        try {
+            const response = await fetch('/results/download/archive', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify({
+                    file_infos: getSelectedFileInfos(),
+                    hashes: selectedHashes,
+                    repository: currentRepository,
+                    filename_format: filenameFormat
+                })
+            });
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'dsx-selected-samples.zip';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            URL.revokeObjectURL(url);
+            document.getElementById('fetch-summary').textContent =
+                `ZIP download complete. Requested ${response.headers.get('X-Requested-Samples') || selectedHashes.length}; ` +
+                `downloaded ${response.headers.get('X-Downloaded-Samples') || 'selected'} samples.`;
+        } catch (error) {
+            setSummary(`ZIP download failed: ${error.message}`);
+        } finally {
+            done();
+        }
+    }
+
+    // DSX/A verdict categories (see webapps/dsxa_scan.py VerdictCategoryEnum) -> icon + label
+    const VERDICT_STYLES = {
+        malicious: { icon: 'fa-bug', label: 'Malicious' },
+        benign: { icon: 'fa-check-circle', label: 'Benign' },
+        encrypted: { icon: 'fa-lock', label: 'Encrypted' },
+        non_compliant: { icon: 'fa-exclamation-circle', label: 'Non-compliant' },
+        unsupported: { icon: 'fa-ban', label: 'Unsupported' },
+        not_scanned: { icon: 'fa-minus-circle', label: 'Not scanned' },
+        unknown: { icon: 'fa-question-circle', label: 'Unknown' },
+        not_found: { icon: 'fa-cloud', label: 'Not found' },
+        error: { icon: 'fa-exclamation-triangle', label: 'Error' },
+        pending: { icon: 'fa-spinner fa-spin', label: 'Scanning' },
+    };
+
+    function renderVerdict(cell, result, item = null) {
+        cell.textContent = '';
+        const pill = document.createElement('span');
+        if (!result) {
+            pill.className = 'verdict verdict--none';
+            pill.textContent = '—';
+            cell.appendChild(pill);
+            return;
+        }
+        const style = VERDICT_STYLES[result.category] || VERDICT_STYLES.unknown;
+        pill.className = `verdict verdict--${VERDICT_STYLES[result.category] ? result.category : 'unknown'}`;
+        const icon = document.createElement('i');
+        icon.className = `fa ${style.icon}`;
+        pill.appendChild(icon);
+        // an unrecognized verdict string is shown as-is rather than hidden behind "Unknown"
+        const label = result.category === 'unknown' && result.verdict && result.verdict.toLowerCase() !== 'unknown'
+            ? result.verdict : style.label;
+        pill.appendChild(document.createTextNode(label));
+        pill.title = [
+            result.verdict && `Verdict: ${result.verdict}`,
+            result.description,
+            result.reason && `Reason: ${result.reason}`,
+            result.threat_type && `Threat type: ${result.threat_type}`,
+            result.file_type && `File type: ${result.file_type}`,
+            result.scan_duration_ms != null && `Scan time: ${result.scan_duration_ms} ms`,
+            item && result.category !== 'pending' && 'Click for details',
+        ].filter(Boolean).join('\n');
+        if (item && result.category !== 'pending') {
+            pill.classList.add('pill-clickable');
+            pill.addEventListener('click', event => {
+                event.stopPropagation();  // don't toggle the row's selection
+                openDsxaModal(item);
+            });
+        }
+        cell.appendChild(pill);
+    }
+
+    let resultByHash = new Map();
+    let verdictCellByHash = new Map();
+    let typeCellByHash = new Map();
+    let diannaCellByHash = new Map();
+
+    function setRowVerdict(sha256Hash, result) {
+        const item = resultByHash.get(sha256Hash);
+        if (item) {
+            item.dsxa = result;
+            // imported files have no VT type; DSX/A reports what the file actually is
+            if ((item.local_path || !item.file_type) && result.file_type) {
+                item.file_type = friendlyDsxaFileType(result.file_type);
+                const typeCell = typeCellByHash.get(sha256Hash);
+                if (typeCell) typeCell.textContent = item.file_type;
+            }
+            markSetChanged();
+        }
+        const cell = verdictCellByHash.get(sha256Hash);
+        if (cell) renderVerdict(cell, result, item);
+    }
+
+    // DSX/A file types look like "PeFileType", "OOXMLFileType": drop the suffix, upper-case short ones (PE, PDF)
+    function friendlyDsxaFileType(fileType) {
+        const name = String(fileType).replace(/FileType$/, '') || String(fileType);
+        return name.length <= 4 ? name.toUpperCase() : name;
+    }
+
+    function formatVerdictCounts(counts) {
+        return Object.entries(counts)
+            .map(([category, n]) => `${n} ${(VERDICT_STYLES[category] || VERDICT_STYLES.unknown).label.toLowerCase()}`)
+            .join(' · ');
+    }
+
+    // Each selected sample is downloaded in-memory on the server and uploaded to DSX/A; the server streams one
+    // NDJSON line per verdict so rows update as results arrive.
+    async function scanSelected() {
+        const selectedHashes = getSelectedHashes();
+        const summary = document.getElementById('fetch-summary');
+        if (selectedHashes.length === 0) {
+            summary.textContent = 'No rows selected.';
+            return;
+        }
+
+        const activity = startActivity(`Scanning 0/${selectedHashes.length} with DSX/A`);
+        scanSelectedButton.disabled = true;
+        scanSelectedButton.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Scanning...';
+        selectedHashes.forEach(h => setRowVerdict(h, { category: 'pending' }));
+        const counts = {};
+        const results = [];
+        let done = 0;
+        summary.textContent = `Scanning 0 of ${selectedHashes.length} with DSX/A...`;
+
+        try {
+            const response = await fetch('/results/scan', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify({
+                    file_infos: getSelectedFileInfos(),
+                    hashes: selectedHashes,
+                    repository: currentRepository
+                })
+            });
+            if (!response.ok) {
+                const body = await response.json().catch(() => ({}));
+                throw new Error(body.detail || `HTTP ${response.status}`);
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+                const { value, done: streamDone } = await reader.read();
+                if (value) buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = streamDone ? '' : lines.pop();
+                for (const line of lines) {
+                    if (!line.trim()) continue;
+                    const message = JSON.parse(line);
+                    if (message.type !== 'result') continue;
+                    results.push(message);
+                    setRowVerdict(message.sha256_hash, message);
+                    counts[message.category] = (counts[message.category] || 0) + 1;
+                    done += 1;
+                    summary.textContent = `Scanning ${done} of ${selectedHashes.length} with DSX/A... ${formatVerdictCounts(counts)}`;
+                    activity.update(`Scanning ${done}/${selectedHashes.length} with DSX/A`);
+                }
+                if (streamDone) break;
+            }
+            summary.textContent = `DSX/A scan complete: ${done} of ${selectedHashes.length} · ${formatVerdictCounts(counts)}`;
+            document.getElementById('fetch-manifest').textContent = JSON.stringify(results, null, 2);
+        } catch (error) {
+            summary.textContent = `Scan failed: ${error.message}`;
+        } finally {
+            // anything still pending never got a result
+            selectedHashes.forEach(h => {
+                const item = resultByHash.get(h);
+                if (item && item.dsxa && item.dsxa.category === 'pending') {
+                    setRowVerdict(h, { category: 'error', description: 'No result returned' });
+                }
+            });
+            scanSelectedButton.disabled = false;
+            activity.end();
+            scanSelectedButton.innerHTML = '<i class="fa fa-shield"></i> Send selected to scanner';
+            if (tableView.categories.size || tableView.sortKey === 'verdict') applyTableView({ keepScroll: true });
+        }
+    }
+
+    /************************************************************************
+     * Sample set: rows accumulate across searches, can be pruned, and are saved/opened via /sample_sets
+     ************************************************************************/
+    const WORKING_SET_KEY = 'se_tools_working_set';
+    const setNameInput = document.getElementById('set-name');
+    const openSetModalEl = document.getElementById('open-set-modal');
+    let currentSearches = [];
+    let setCreated = null;
+    let loadedSetName = null;  // name the set was last opened/saved as, to detect overwriting a different set
+    let setDirty = false;
+    let autosaveTimer = null;
+
+    async function errorDetail(response) {
+        const body = await response.json().catch(() => ({}));
+        if (typeof body.detail === 'string') return body.detail;
+        if (Array.isArray(body.detail)) return body.detail.map(d => d.msg).join('; ');
+        return `HTTP ${response.status}`;
+    }
+
+    function setSummary(text) {
+        document.getElementById('fetch-summary').textContent = text;
+    }
+
+    let headerUpdatePending = false;
+
+    function markSetChanged() {
+        setDirty = true;
+        if (!headerUpdatePending) {
+            headerUpdatePending = true;
+            requestAnimationFrame(() => {
+                headerUpdatePending = false;
+                updateSetHeader();
+            });
+        }
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(saveWorkingSet, 500);
+    }
+
+    // The working set survives reloads/restarts via localStorage (best effort: storage may be full or unavailable).
+    function saveWorkingSet() {
+        try {
+            localStorage.setItem(WORKING_SET_KEY, JSON.stringify({
+                name: setNameInput.value, created: setCreated, loaded_name: loadedSetName, dirty: setDirty,
+                searches: currentSearches, samples: currentResults
+            }));
+            autosaveFailed = false;
+        } catch (e) {
+            console.warn('Could not autosave the working sample set:', e);
+            autosaveFailed = true;  // typically too large for browser storage (very big sets)
+        }
+        updateSetHeader();
+    }
+    let autosaveFailed = false;
+
+    function restoreWorkingSet() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(WORKING_SET_KEY) || 'null');
+            if (saved) {
+                loadSet(saved, saved.dirty);
+                loadedSetName = saved.loaded_name || null;
+                return;
+            }
+        } catch (e) {
+            console.warn('Could not restore the working sample set:', e);
+        }
+        updateSetHeader();
+    }
+
+    function loadSet(set, dirty = false) {
+        selection.clear();
+        tableView.text = '';
+        tableView.categories.clear();
+        document.getElementById('table-filter').value = '';
+        resultsWrap.scrollTop = 0;
+        setNameInput.value = set.name || '';
+        setCreated = set.created || null;
+        loadedSetName = set.name || null;
+        currentSearches = set.searches || [];
+        currentResults = set.samples || [];
+        currentResults.forEach(item => {
+            const dianna = item.dianna;
+            if (dianna && dianna.status === 'SUCCESS' && !dianna.is_malicious && !(dianna.threat_types || []).length &&
+                !dianna.analysis) {
+                item.dianna = { ...dianna, category: 'pending', pending_since: new Date().toISOString() };
+            }
+            if (dianna && dianna.category === 'uploading') item.dianna = { ...dianna, category: 'queued', action: 'upload' };
+            if (dianna && dianna.category === 'restarting') item.dianna = { ...dianna, category: 'queued', action: 'restart' };
+        });
+        setDirty = dirty;
+        renderResultsTable(currentResults);
+        updateSetHeader();
+        saveWorkingSet();
+        ensureDiannaPolling();
+    }
+
+    function addResults(rows, searchRecord) {
+        const known = new Set(currentResults.map(r => r.sha256_hash));
+        const added = [];
+        for (const row of rows) {
+            if (!row.sha256_hash || known.has(row.sha256_hash)) continue;
+            known.add(row.sha256_hash);
+            added.push(row);
+        }
+        currentResults = currentResults.concat(added);
+        currentSearches.push({ ...searchRecord, found: rows.length, added: added.length });
+        renderResultsTable(currentResults);
+        markSetChanged();
+        return added.length;
+    }
+
+    function removeSelected() {
+        const selected = new Set(getSelectedHashes());
+        if (selected.size === 0) {
+            setSummary('No rows selected.');
+            return;
+        }
+        currentResults = currentResults.filter(r => !selected.has(r.sha256_hash));
+        renderResultsTable(currentResults);
+        markSetChanged();
+        setSummary(`Removed ${selected.size} sample(s) from the set.`);
+    }
+
+    function confirmDiscard() {
+        return !setDirty || currentResults.length === 0 || confirm('Discard the unsaved changes to this sample set?');
+    }
+
+    function newSet() {
+        if (!confirmDiscard()) return;
+        loadSet({});
+        setSummary('');
+        setNameInput.focus();
+    }
+
+    async function saveSet() {
+        const name = setNameInput.value.trim();
+        if (!name) {
+            setNameInput.focus();
+            setSummary('Name the sample set before saving.');
+            return;
+        }
+        try {
+            if (name !== loadedSetName) {
+                const existing = await (await fetch('/sample_sets')).json();
+                if (existing.some(s => s.name === name) && !confirm(`A sample set named "${name}" already exists. Replace it?`)) return;
+            }
+            const response = await fetch(`/sample_sets/${encodeURIComponent(name)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify({ name, created: setCreated, searches: currentSearches, samples: currentResults })
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const saved = await response.json();
+            setCreated = setCreated || saved.updated;
+            loadedSetName = name;
+            setDirty = false;
+            updateSetHeader();
+            saveWorkingSet();
+            setSummary(`Saved "${name}" (${saved.sample_count} samples).`);
+        } catch (error) {
+            setSummary(`Save failed: ${error.message}`);
+        }
+    }
+
+    async function openSetDialog() {
+        const list = document.getElementById('set-list');
+        list.innerHTML = '<li class="set-list-empty"><i class="fa fa-spinner fa-spin"></i> Loading...</li>';
+        openSetModalEl.classList.add('active');
+        try {
+            const response = await fetch('/sample_sets');
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const sets = await response.json();
+            list.innerHTML = '';
+            if (sets.length === 0) {
+                list.innerHTML = '<li class="set-list-empty">No saved sample sets yet.</li>';
+                return;
+            }
+            sets.forEach(summary => list.appendChild(renderSetListItem(summary)));
+        } catch (error) {
+            list.innerHTML = '';
+            const li = document.createElement('li');
+            li.className = 'set-list-empty';
+            li.textContent = `Could not list sample sets: ${error.message}`;
+            list.appendChild(li);
+        }
+    }
+
+    function renderSetListItem(summary) {
+        const li = document.createElement('li');
+        const info = document.createElement('div');
+        info.className = 'set-list-info';
+        const name = document.createElement('div');
+        name.className = 'set-list-name';
+        name.textContent = summary.name;
+        const meta = document.createElement('div');
+        meta.className = 'set-list-meta';
+        const malicious = summary.verdict_counts.malicious || 0;
+        meta.textContent = `${summary.sample_count} samples · ${malicious} malicious · ${summary.search_count} search(es)` +
+            (summary.updated ? ` · saved ${new Date(summary.updated).toLocaleString()}` : '');
+        info.append(name, meta);
+
+        const openButton = document.createElement('button');
+        openButton.type = 'button';
+        openButton.textContent = 'Open';
+        openButton.addEventListener('click', () => openSet(summary.name));
+        const deleteButton = document.createElement('button');
+        deleteButton.type = 'button';
+        deleteButton.className = 'danger';
+        deleteButton.title = 'Delete this saved set';
+        deleteButton.innerHTML = '<i class="fa fa-trash-o"></i>';
+        deleteButton.addEventListener('click', () => deleteSet(summary.name));
+        li.append(info, openButton, deleteButton);
+        return li;
+    }
+
+    async function openSet(name) {
+        if (!confirmDiscard()) return;
+        try {
+            const response = await fetch(`/sample_sets/${encodeURIComponent(name)}`);
+            if (!response.ok) throw new Error(await errorDetail(response));
+            loadSet(await response.json());
+            closeOpenSetModal();
+            setSummary(`Opened "${name}".`);
+        } catch (error) {
+            setSummary(`Open failed: ${error.message}`);
+        }
+    }
+
+    async function deleteSet(name) {
+        if (!confirm(`Delete the saved sample set "${name}"? This cannot be undone.`)) return;
+        const response = await fetch(`/sample_sets/${encodeURIComponent(name)}`, { method: 'DELETE' });
+        if (!response.ok) setSummary(`Delete failed: ${await errorDetail(response)}`);
+        if (name === loadedSetName) loadedSetName = null;
+        openSetDialog();
+    }
+
+    function closeOpenSetModal() {
+        openSetModalEl.classList.remove('active');
+    }
+
+    const NEWEST_DAYS_BACK = 365;
+
+    function isNewestSearch(search) {
+        const fsm = search.first_seen_model;
+        return !fsm || fsm.days_ago_lower_bound !== undefined;
+    }
+
+    // The VT query string as repository/vt3/vt3_search.py builds it. For newest-first searches there is no fs: clause
+    // here (fs:newest is not VT syntax); the server adds a one-day fs: window per request while walking back.
+    function vtQuery(search) {
+        const parts = [];
+        const daysAgo = (search.first_seen_model && search.first_seen_model.days_ago_models) || [];
+        if (daysAgo.length) parts.push(daysAgo.map(d => `fs:${d.days_ago}d${d.quantifier || ''}`).join(' AND '));
+        parts.push(`type:${search.file_type}`);
+        const sizes = (search.file_size_models || []).map(f => `size:${f.size}${f.byte_size_suffix || ''}${f.quantifier || ''}`);
+        if (sizes.length) parts.push(sizes.join(' AND '));
+        const positives = (search.positive_models || []).map(p => `positives:${p.positive}${p.quantifier || ''}`);
+        if (positives.length) parts.push(positives.join(' AND '));
+        parts.push('AND NOT tag:corrupt');
+        return parts.join(' ');
+    }
+
+    // One-liner for status messages and the set's search history
+    function describeSearch(search) {
+        if (search.hashes) return `VirusTotal lookup of ${search.hashes.length.toLocaleString()} pasted SHA256 hashes`;
+        if (search.import_paths) {
+            const paths = search.import_paths;
+            return `Added local files from ${paths.length === 1 ? paths[0] : `${paths.length} paths`}` +
+                (search.recursive ? ' (with subfolders)' : '');
+        }
+        return `${vtQuery(search)} · ${search.search_limit} samples` + (isNewestSearch(search) ? ' · newest first' : '');
+    }
+
+    function countPill(category, count) {
+        const style = VERDICT_STYLES[category];
+        const pill = document.createElement('span');
+        pill.className = style ? `verdict verdict--${category}` : 'verdict verdict--unknown';
+        if (tableView.categories.has(category)) pill.classList.add('filter-on');
+        pill.setAttribute('role', 'button');
+        pill.title = tableView.categories.has(category) ? 'Stop filtering by this verdict' : 'Show only these samples';
+        pill.addEventListener('click', () => toggleCategoryFilter(category));
+        if (style) {
+            const icon = document.createElement('i');
+            icon.className = `fa ${style.icon}`;
+            pill.appendChild(icon);
+        }
+        pill.appendChild(document.createTextNode(`${count} ${style ? style.label.toLowerCase() : 'not scanned yet'}`));
+        return pill;
+    }
+
+    function updateSetHeader() {
+        const dirtyBadge = document.getElementById('set-dirty');
+        dirtyBadge.style.display = setDirty && currentResults.length ? '' : 'none';
+        dirtyBadge.textContent = autosaveFailed ? 'unsaved — too large to autosave, use Save' : 'unsaved';
+
+        const stats = document.getElementById('set-stats');
+        stats.textContent = '';
+        if (currentResults.length === 0) {
+            stats.textContent = 'Empty set. Choose a source above to add samples.';
+        } else {
+            const counts = {};
+            currentResults.forEach(r => {
+                const category = r.dsxa && r.dsxa.category !== 'pending' ? r.dsxa.category : 'unscanned';
+                counts[category] = (counts[category] || 0) + 1;
+            });
+            const label = document.createElement('strong');
+            label.textContent = `${currentResults.length} sample(s)`;
+            stats.appendChild(label);
+            [...Object.keys(VERDICT_STYLES), 'unscanned']
+                .filter(category => counts[category] || tableView.categories.has(category))
+                .forEach(category => stats.appendChild(countPill(category, counts[category] || 0)));
+            if (!tableView.categories.size && Object.keys(counts).length > 1) {
+                const hint = document.createElement('span');
+                hint.className = 'verdict-filter-hint';
+                hint.textContent = 'click a verdict to filter';
+                stats.appendChild(hint);
+            }
+        }
+
+        const searchesEl = document.getElementById('set-searches');
+        searchesEl.style.display = currentSearches.length ? '' : 'none';
+        document.getElementById('set-searches-summary').textContent =
+            `${currentSearches.length} source addition${currentSearches.length === 1 ? '' : 's'}`;
+        const list = document.getElementById('set-searches-list');
+        list.textContent = '';
+        currentSearches.forEach(record => {
+            const li = document.createElement('li');
+            const code = document.createElement('code');
+            code.textContent = describeSearch(record.search);
+            li.append(code, ` · ${record.found} found, ${record.added} added · ${new Date(record.searched_at).toLocaleString()}`);
+            list.appendChild(li);
+        });
+    }
+
+    document.getElementById('remove-selected-button').addEventListener('click', removeSelected);
+    document.getElementById('clear-set-button').addEventListener('click', newSet);
+    document.getElementById('save-set-button').addEventListener('click', saveSet);
+    document.getElementById('open-set-button').addEventListener('click', openSetDialog);
+    document.getElementById('open-set-cancel').addEventListener('click', closeOpenSetModal);
+    openSetModalEl.addEventListener('click', event => {
+        if (event.target === openSetModalEl) closeOpenSetModal();
+    });
+    setNameInput.addEventListener('input', markSetChanged);
+    setNameInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') saveSet();
+    });
+
+    /************************************************************************
+     * File name format: field chips, validation and a live preview that mirrors the server's naming
+     * (utils.file_ops.format_filename + FileDownloadHandler._sanitize_filename)
+     ************************************************************************/
+    const FILENAME_FIELDS = [
+        { token: '{file_hash}', label: 'SHA256', value: i => i.sha256_hash },
+        { token: '{file_name}', label: 'File name', value: i => i.file_name || 'test_dcloud' },
+        { token: '{file_ext}', label: 'Extension', value: i => i.file_ext || '(no_file_ext)' },
+        { token: '{file_type}', label: 'Type', value: i => i.file_type || '(no_file_type)' },
+        { token: '{file_size}', label: 'Size', value: i => (i.file_size ?? -1) ? String(i.file_size ?? -1) : '(no_file_size)' },
+        { token: '{first_seen}', label: 'First seen', value: i => formatFirstSeen(i.first_seen) || '(no_first_seen)' },
+        { token: '{file_class}', label: 'Threat class', value: i => i.popular_threat_classification || '(no_classification)' },
+        { token: '{dsxa_verdict}', label: 'DSX/A verdict', value: i => dsxaVerdictCode(i.dpa_verdict ?? scannedCategory(i)) },
+    ];
+    // mirrors utils.file_ops.DSXA_VERDICT_CODES / dsxa_verdict_code
+    const DSXA_VERDICT_CODES = {
+        malicious: 'mal', benign: 'ben', encrypted: 'enc', unsupported: 'unsup', 'unsupported file type': 'unsup',
+        not_scanned: 'noscan', 'not scanned': 'noscan', non_compliant: 'noncomp', 'non compliant': 'noncomp', unknown: 'unk',
+    };
+
+    function dsxaVerdictCode(verdict) {
+        if (!verdict) return 'unscanned';
+        const text = String(verdict).trim().toLowerCase();
+        if (['pending', 'error', 'not_found'].includes(text)) return 'unscanned';
+        return DSXA_VERDICT_CODES[text] || text.replace(/[^A-Za-z0-9_]+/g, '_');
+    }
+    const FILENAME_SEPARATORS = ['_', '-', '.'];
+    const ILLEGAL_FILENAME_CHARS = /[<>:"\/\\|?*\x00-\x1F]/g;
+    const EXAMPLE_SAMPLE = {
+        sha256_hash: '275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f', file_name: 'invoice_2026',  // VT search stores the stem: path and extension stripped
+        file_ext: 'exe', file_type: 'peexe', file_size: 184320, first_seen: '2026-10-01T08:15:00',
+        popular_threat_classification: 'trojan.agent', dsxa: { category: 'malicious' }
+    };
+    const nameFormatChips = document.getElementById('name-format-chips');
+    const nameFormatFeedback = document.getElementById('name-format-feedback');
+    const nameFormatPreview = document.getElementById('name-format-preview');
+
+    // server formats first_seen as %m_%d_%Y %H_%M_%S; parse the ISO text directly to avoid timezone shifts
+    function formatFirstSeen(firstSeen) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})/.exec(firstSeen || '');
+        return m ? `${m[2]}_${m[3]}_${m[1]} ${m[4]}_${m[5]}_${m[6]}` : '';
+    }
+
+    function buildFileName(format, item) {
+        let name = format;
+        FILENAME_FIELDS.forEach(field => { name = name.split(field.token).join(field.value(item)); });
+        name = name.normalize('NFKD').replace(ILLEGAL_FILENAME_CHARS, '_').trim();
+        if (name.length > 255) name = name.slice(0, 252) + '...';
+        return name || item.sha256_hash;
+    }
+
+    function editDistance(a, b) {
+        const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+        for (let j = 1; j <= b.length; j++) d[0][j] = j;
+        for (let i = 1; i <= a.length; i++) {
+            for (let j = 1; j <= b.length; j++) {
+                d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+            }
+        }
+        return d[a.length][b.length];
+    }
+
+    function validateNameFormat(format) {
+        const errors = [];
+        const warnings = [];
+        if (!format.trim()) {
+            errors.push('Enter a file name format.');
+            return { errors, warnings };
+        }
+        const known = FILENAME_FIELDS.map(f => f.token);
+        (format.match(/\{[^{}]*\}/g) || []).filter(t => !known.includes(t)).forEach(token => {
+            const closest = known.map(k => [k, editDistance(token, k)]).sort((a, b) => a[1] - b[1])[0];
+            errors.push(`Unknown field ${token}` + (closest[1] <= 3 ? ` — did you mean ${closest[0]}?` : '.'));
+        });
+        const literal = format.replace(/\{[^{}]*\}/g, '');
+        if (/[{}]/.test(literal)) errors.push('Unmatched { or }.');
+        const illegal = [...new Set(literal.match(ILLEGAL_FILENAME_CHARS) || [])];
+        if (illegal.length) errors.push(`Not allowed in file names: ${illegal.map(c => c < ' ' ? 'control characters' : c).join(' ')}`);
+        if (!format.includes('{file_hash}')) {
+            warnings.push('Without {file_hash}, different samples can get the same name; repeats are saved with _1, _2… appended.');
+        }
+        return { errors, warnings };
+    }
+
+    // Extensions Windows will run or open with an app on double-click (beyond these, any extension gets "opened")
+    const RUNNABLE_EXTENSIONS = new Set(['exe', 'dll', 'scr', 'com', 'pif', 'cpl', 'msi', 'msp', 'bat', 'cmd', 'ps1',
+        'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'hta', 'lnk', 'jar', 'reg', 'iso', 'img', 'docm', 'xlsm', 'pptm',
+        'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf', 'pdf', 'html', 'htm', 'zip', 'rar', '7z']);
+
+    function fileExtension(name) {
+        const m = /\.([A-Za-z0-9]{1,10})$/.exec(name);
+        return m ? m[1].toLowerCase() : null;
+    }
+
+    function extensionWarning(names) {
+        const extensions = [...new Set(names.map(fileExtension).filter(Boolean))];
+        if (!extensions.length) return null;
+        const runnable = extensions.filter(e => RUNNABLE_EXTENSIONS.has(e));
+        const shown = (runnable.length ? runnable : extensions).slice(0, 4).map(e => '.' + e).join(', ');
+        return `File names will end in an extension (${shown}${extensions.length > 4 ? ', …' : ''}). ` +
+            'Windows uses the extension to decide how to open a file, so a double-click could open or run the sample. ' +
+            'Leave the extension off unless you need it.';
+    }
+
+    function updateNameFormatPreview() {
+        const format = downloadModalNameFormat.value;
+        const result = validateNameFormat(format);
+        const selected = getSelectedFileInfos();
+        const names = (selected.length ? selected : [EXAMPLE_SAMPLE]).map(item => buildFileName(format, item));
+        const extWarning = result.errors.length ? null : extensionWarning(names);
+        if (extWarning) result.warnings.unshift(extWarning);
+        if (format.includes('{dsxa_verdict}') && selected.length) {
+            const unscanned = selected.filter(item => !item.dpa_verdict).length;
+            if (unscanned) {
+                result.warnings.unshift(`${unscanned} of ${selected.length} selected sample(s) have no DSX/A verdict yet and ` +
+                    'will be named "unscanned". Use Send selected to scanner first to include their verdicts.');
+            }
+        }
+        downloadModalNameFormat.classList.toggle('invalid', result.errors.length > 0);
+        downloadModalSubmit.disabled = result.errors.length > 0;
+
+        nameFormatFeedback.textContent = '';
+        [...result.errors.map(m => ['error', 'fa-times-circle', m]), ...result.warnings.map(m => ['warning', 'fa-exclamation-triangle', m])]
+            .forEach(([cls, icon, message]) => {
+                const line = document.createElement('div');
+                line.className = cls;
+                line.innerHTML = `<i class="fa ${icon}"></i>`;
+                line.appendChild(document.createTextNode(message));
+                nameFormatFeedback.appendChild(line);
+            });
+
+        nameFormatPreview.textContent = '';
+        names.slice(0, 3).forEach(name => {
+            const li = document.createElement('li');
+            li.textContent = name;
+            nameFormatPreview.appendChild(li);
+        });
+        const extra = [];
+        if (!selected.length) extra.push('(example sample)');
+        if (names.length > 3) extra.push(`…and ${names.length - 3} more`);
+        const duplicates = names.length - new Set(names).size;
+        if (duplicates > 0) extra.push(`${duplicates} name(s) repeat — they will get _1, _2… appended`);
+        if (extra.length) {
+            const li = document.createElement('li');
+            li.className = 'more';
+            li.textContent = extra.join(' · ');
+            nameFormatPreview.appendChild(li);
+        }
+        return result;
+    }
+
+    // Clicking a chip moves focus off the text field, so remember where its caret was.
+    let nameFormatCaret = null;
+    function rememberNameFormatCaret() {
+        nameFormatCaret = [downloadModalNameFormat.selectionStart, downloadModalNameFormat.selectionEnd];
+    }
+
+    function insertIntoNameFormat(text) {
+        const input = downloadModalNameFormat;
+        const [start, end] = nameFormatCaret || [input.value.length, input.value.length];
+        input.setRangeText(text, start, end, 'end');
+        input.focus();
+        rememberNameFormatCaret();
+        updateNameFormatPreview();
+    }
+
+    // Character index in a text input nearest to clientX, measured with the input's own font.
+    // Indexes inside a {field} token snap to the nearer edge so a drop never splits a token.
+    function caretIndexAtX(input, clientX) {
+        const style = getComputedStyle(input);
+        const ctx = caretIndexAtX.ctx || (caretIndexAtX.ctx = document.createElement('canvas').getContext('2d'));
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const rect = input.getBoundingClientRect();
+        const x = clientX - rect.left - parseFloat(style.borderLeftWidth) - parseFloat(style.paddingLeft) + input.scrollLeft;
+        const text = input.value;
+        let index = 0;
+        let bestDistance = Infinity;
+        for (let i = 0; i <= text.length; i++) {
+            const distance = Math.abs(ctx.measureText(text.slice(0, i)).width - x);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                index = i;
+            }
+        }
+        for (const match of text.matchAll(/\{[^{}]*\}/g)) {
+            const start = match.index;
+            const end = start + match[0].length;
+            if (index > start && index < end) return index - start < end - index ? start : end;
+        }
+        return index;
+    }
+
+    // Pointer-event drag (not HTML5 drag-and-drop, which WebKit/pywebview won't start from these chips): a ghost
+    // chip follows the pointer and the field's caret shows where the token will land.
+    function startChipDrag(event, chip, text) {
+        if (event.button !== 0) return;
+        const input = downloadModalNameFormat;
+        const startX = event.clientX;
+        const startY = event.clientY;
+        let ghost = null;
+        const overInput = e => {
+            const r = input.getBoundingClientRect();
+            return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.bottom + 10;
+        };
+        const move = e => {
+            if (!ghost) {
+                if (Math.hypot(e.clientX - startX, e.clientY - startY) < 5) return;  // still a click
+                ghost = chip.cloneNode(true);
+                ghost.classList.add('name-chip--ghost');
+                document.body.appendChild(ghost);
+                chip.classList.add('dragging');
+            }
+            ghost.style.left = `${e.clientX}px`;
+            ghost.style.top = `${e.clientY}px`;
+            const over = overInput(e);
+            input.classList.toggle('drop-target', over);
+            if (over) {
+                const index = caretIndexAtX(input, e.clientX);
+                input.focus();
+                input.setSelectionRange(index, index);
+            }
+        };
+        const up = e => {
+            document.removeEventListener('pointermove', move);
+            document.removeEventListener('pointerup', up);
+            if (!ghost) return;  // no drag happened; the click handler inserts
+            ghost.remove();
+            chip.classList.remove('dragging');
+            input.classList.remove('drop-target');
+            chip.dataset.justDragged = 'true';  // swallow the click that may follow a drag ending on the chip
+            setTimeout(() => delete chip.dataset.justDragged);
+            if (overInput(e)) {
+                const index = caretIndexAtX(input, e.clientX);
+                nameFormatCaret = [index, index];
+                insertIntoNameFormat(text);
+            }
+        };
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up);
+    }
+
+    // Chips are spans with role=button so they can be both clicked and dragged.
+    function nameChip(text, label, title, extraClass = '') {
+        const chip = document.createElement('span');
+        chip.className = `name-chip ${extraClass}`;
+        chip.textContent = label;
+        chip.title = title;
+        chip.setAttribute('role', 'button');
+        chip.tabIndex = 0;
+        chip.addEventListener('pointerdown', event => startChipDrag(event, chip, text));
+        chip.addEventListener('click', () => {
+            if (!chip.dataset.justDragged) insertIntoNameFormat(text);
+        });
+        chip.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                insertIntoNameFormat(text);
+            }
+        });
+        return chip;
+    }
+
+    function buildNameFormatChips() {
+        const label = document.createElement('span');
+        label.className = 'name-chips-label';
+        label.textContent = 'Click or drag:';
+        nameFormatChips.appendChild(label);
+        FILENAME_FIELDS.forEach(f => nameFormatChips.appendChild(
+            nameChip(f.token, f.label, `${f.token} — e.g. ${f.value(EXAMPLE_SAMPLE)}`)));
+        const divider = document.createElement('span');
+        divider.className = 'name-chips-divider';
+        nameFormatChips.appendChild(divider);
+        FILENAME_SEPARATORS.forEach(sep => nameFormatChips.appendChild(
+            nameChip(sep, sep, `Insert "${sep}"`, 'name-chip--sep')));
+    }
+
+    // Refuse illegal characters as they are typed or pasted; anything else that slips in is caught by validation.
+    function blockIllegalFilenameInput(input, onBlocked) {
+        input.addEventListener('beforeinput', event => {
+            if (event.data && new RegExp(ILLEGAL_FILENAME_CHARS.source).test(event.data)) {
+                event.preventDefault();
+                onBlocked(event.data.match(ILLEGAL_FILENAME_CHARS).join(' '));
+            }
+        });
+    }
+
+    buildNameFormatChips();
+    downloadModalNameFormat.addEventListener('input', updateNameFormatPreview);
+    downloadModalNameFormat.addEventListener('blur', rememberNameFormatCaret);
+    blockIllegalFilenameInput(downloadModalNameFormat, chars => {
+        updateNameFormatPreview();
+        const line = document.createElement('div');
+        line.className = 'error';
+        line.innerHTML = '<i class="fa fa-ban"></i>';
+        line.appendChild(document.createTextNode(`"${chars}" can't be used in file names.`));
+        nameFormatFeedback.prepend(line);
+    });
+    blockIllegalFilenameInput(downloadNameFormat, () => {});
+
+    /************************************************************************
+     * Import local files: the server hashes files/folders on its machine and streams one row per file
+     ************************************************************************/
+    const importPath = document.getElementById('import-path');
+    const importRecursive = document.getElementById('import-recursive');
+    let importChosenPaths = null;  // set by the desktop file picker (may be several files)
+
+    function openImportModal() {
+        if (!importPath.value && !importChosenPaths) {
+            importPath.value = localStorage.getItem('se_tools_import_path') || '';
+        }
+        if (isDesktopApp()) {
+            document.getElementById('import-sources').style.display = '';
+            document.getElementById('import-path-help').textContent = 'Type a path or choose a folder or files.';
+        }
+        selectSampleSource('local');
+        importPath.focus();
+    }
+
+    function closeImportModal() {
+        importChosenPaths = null;
+        importPath.value = '';
+        document.getElementById('import-selection').textContent = '';
+        importPath.focus();
+    }
+
+    function setImportChoice(paths) {
+        if (!paths || !paths.length) return;
+        importChosenPaths = paths;
+        importPath.value = paths[0];
+        document.getElementById('import-selection').textContent =
+            paths.length > 1 ? `${paths.length} files selected` : '';
+    }
+
+    async function submitImport() {
+        if (sampleImportBusy) return;
+        const typed = importPath.value.trim();
+        const paths = importChosenPaths && importChosenPaths[0] === typed ? importChosenPaths : (typed ? [typed] : []);
+        if (!paths.length) {
+            importPath.focus();
+            return;
+        }
+        localStorage.setItem('se_tools_import_path', paths[0]);
+        await importLocalFiles(paths, importRecursive.checked);
+    }
+
+    async function importLocalFiles(paths, recursive) {
+        sampleImportBusy = true;
+        const importControls = ['import-cancel', 'hashes-submit', 'open-set-button', 'clear-set-button'];
+        const importDisabled = importControls.map(id => document.getElementById(id).disabled);
+        importControls.forEach(id => { document.getElementById(id).disabled = true; });
+        const importButton = document.getElementById('import-submit');
+        const idleHtml = importButton.innerHTML;
+        importButton.disabled = true;
+        importButton.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Adding files...';
+        const activity = startActivity('Listing files');
+        const rows = [];
+        const errors = [];
+        let total = 0;
+        setSummary(`Listing files in ${paths.length === 1 ? paths[0] : `${paths.length} paths`}...`);
+        try {
+            const response = await fetch('/samples/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                body: JSON.stringify({ paths, recursive })
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let lastPaint = 0;
+            while (true) {
+                const { value, done: streamDone } = await reader.read();
+                if (value) buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = streamDone ? '' : lines.pop();
+                for (const line of lines) {
+                    if (!line.trim()) continue;
+                    const message = JSON.parse(line);
+                    if (message.type === 'start') total = message.total;
+                    else if (message.type === 'file') rows.push(message.row);
+                    else if (message.type === 'error') errors.push(message);
+                }
+                if (Date.now() - lastPaint > 150 || streamDone) {  // keep progress text cheap for 10K-file imports
+                    lastPaint = Date.now();
+                    const processed = rows.length + errors.length;
+                    activity.update(`Hashing ${processed.toLocaleString()}/${total.toLocaleString()} files`);
+                    setSummary(`Hashing files: ${processed.toLocaleString()} of ${total.toLocaleString()}...`);
+                }
+                if (streamDone) break;
+            }
+
+            const added = addResults(rows, { search: { import_paths: paths, recursive }, searched_at: new Date().toISOString() });
+            const skipped = rows.length - added;
+            setSummary(`Read ${rows.length.toLocaleString()} file(s); added ${added.toLocaleString()} new sample(s)` +
+                (skipped ? `, ${skipped.toLocaleString()} already in the set or duplicate content` : '') +
+                (errors.length ? `; ${errors.length} unreadable (see Details)` : '') + '.');
+            document.getElementById('fetch-manifest').textContent = JSON.stringify({ errors }, null, 2);
+        } catch (error) {
+            setSummary(`Adding local files failed: ${error.message}`);
+        } finally {
+            activity.end();
+            sampleImportBusy = false;
+            importControls.forEach((id, index) => { document.getElementById(id).disabled = importDisabled[index]; });
+            importButton.disabled = false;
+            importButton.innerHTML = idleHtml;
+            if (document.getElementById('hashes-results').hidden) previewPastedHashes();
+        }
+    }
+
+    document.getElementById('import-button').addEventListener('click', openImportModal);
+    document.getElementById('import-cancel').addEventListener('click', closeImportModal);
+    document.getElementById('import-submit').addEventListener('click', submitImport);
+    importPath.addEventListener('keydown', event => {
+        if (event.key === 'Enter') submitImport();
+    });
+    importPath.addEventListener('input', () => {
+        importChosenPaths = null;
+        document.getElementById('import-selection').textContent = '';
+    });
+
+    document.getElementById('import-choose-folder').addEventListener('click', async () => {
+        const folder = await window.pywebview.api.choose_folder(importPath.value);
+        if (folder) setImportChoice([folder]);
+    });
+    document.getElementById('import-choose-files').addEventListener('click', async () => {
+        setImportChoice(await window.pywebview.api.choose_files(importPath.value));
+    });
+
+    /************************************************************************
+     * DIANNA: upload selected samples for AI analysis; results are polled until each analysis finishes
+     ************************************************************************/
+    const DIANNA_STYLES = {
+        malicious: { cls: 'verdict--malicious', icon: 'fa-bug', label: 'Malicious' },
+        benign: { cls: 'verdict--benign', icon: 'fa-check-circle', label: 'Benign' },
+        unsupported: { cls: 'verdict--unsupported', icon: 'fa-ban', label: 'Unsupported' },
+        not_found: { cls: 'verdict--not_found', icon: 'fa-cloud', label: 'Not found' },
+        error: { cls: 'verdict--error', icon: 'fa-exclamation-triangle', label: 'Failed' },
+        pending: { cls: 'verdict--pending', icon: 'fa-spinner fa-spin', label: 'Analyzing' },
+        uploading: { cls: 'verdict--pending', icon: 'fa-spinner fa-spin', label: 'Uploading' },
+        restarting: { cls: 'verdict--pending', icon: 'fa-spinner fa-spin', label: 'Restarting' },
+        queued: { cls: 'verdict--not_scanned', icon: 'fa-clock-o', label: 'Queued' },
+    };
+    const DIANNA_SORT_ORDER = ['malicious', 'benign', 'unsupported', 'error', 'not_found', 'pending', 'uploading',
+        'restarting', 'queued'];
+    const DIANNA_POLL_MS = 10000;
+    const DIANNA_MAX_PENDING_MS = 45 * 60 * 1000;  // stop waiting on an analysis after this long
+    const diannaModal = document.getElementById('dianna-modal');
+    let diannaPollTimer = null;
+    let diannaPollActivity = null;
+
+    // MALWARE_RANSOMWARE -> "Ransomware", PUA_ADWARE -> "Adware (PUA)", DUAL_USE_REMOTE_ADMIN_TOOL -> "Remote admin tool (dual use)"
+    function threatLabel(threatType) {
+        const match = /^(MALWARE|PUA|DUAL_USE)_(.*)$/.exec(threatType || '');
+        if (!match) return threatType || '';
+        const words = match[2].replace(/_PUA$|^DUAL_USE_/, '').toLowerCase().replace(/_/g, ' ');
+        const name = words.charAt(0).toUpperCase() + words.slice(1);
+        return match[1] === 'PUA' ? `${name} (PUA)` : match[1] === 'DUAL_USE' ? `${name} (dual use)` : name;
+    }
+
+    function renderDianna(cell, item) {
+        cell.textContent = '';
+        const dianna = item.dianna;
+        const pill = document.createElement('span');
+        if (!dianna) {
+            pill.className = 'verdict verdict--none';
+            pill.textContent = '—';
+            cell.appendChild(pill);
+            return;
+        }
+        const style = DIANNA_STYLES[dianna.category] || DIANNA_STYLES.error;
+        pill.className = `verdict ${style.cls}`;
+        const icon = document.createElement('i');
+        icon.className = `fa ${style.icon}`;
+        pill.appendChild(icon);
+        const top = (dianna.threat_types || [])[0];
+        const errorLabels = { TIMEOUT: 'Timed out', TOO_MANY_REQUESTS: 'Busy' };
+        pill.appendChild(document.createTextNode(
+            dianna.category === 'malicious' && top ? `${threatLabel(top.threat_type)} ${top.probability}%`
+                : dianna.category === 'error' && errorLabels[dianna.status] ? errorLabels[dianna.status] : style.label));
+        pill.title = [dianna.status && `DIANNA: ${dianna.status}`, dianna.description,
+            dianna.analysis_id && `Analysis ${dianna.analysis_id}`, dianna.analysis_id && 'Click for the full analysis']
+            .filter(Boolean).join('\n');
+        if (dianna.analysis_id || dianna.description) {
+            pill.classList.add('pill-clickable');
+            pill.addEventListener('click', event => {
+                event.stopPropagation();  // don't toggle the row's selection
+                openDiannaModal(item);
+            });
+        }
+        cell.appendChild(pill);
+    }
+
+    function setRowDianna(sha256Hash, dianna) {
+        const item = resultByHash.get(sha256Hash);
+        if (!item) return;
+        if (dianna.category === 'pending') {
+            dianna.pending_since = (item.dianna && item.dianna.category === 'pending' && item.dianna.pending_since) ||
+                new Date().toISOString();
+        }
+        item.dianna = dianna;
+        const cell = diannaCellByHash.get(sha256Hash);
+        if (cell) renderDianna(cell, item);
+        markSetChanged();
+    }
+
+    function openDiannaModal(item) {
+        const dianna = item.dianna;
+        const meta = document.getElementById('dianna-meta');
+        meta.textContent = '';
+        const name = item.file_name ? item.file_name + (item.local_path && item.file_ext ? `.${item.file_ext}` : '') : '';
+        [['File', name], ['SHA256', item.sha256_hash], ['Status', dianna.status], ['Analysis ID', dianna.analysis_id],
+         ['File type', dianna.file_type], ['Updated', dianna.updated_at && new Date(dianna.updated_at).toLocaleString()]]
+            .filter(([, value]) => value)
+            .forEach(([label, value]) => {
+                const dt = document.createElement('dt');
+                dt.textContent = label;
+                const dd = document.createElement('dd');
+                dd.textContent = value;
+                if (label === 'File' || label === 'SHA256') dd.appendChild(copyIcon(String(value), `Copy ${label === 'File' ? 'file name' : label}`));
+                meta.append(dt, dd);
+            });
+
+        const threats = document.getElementById('dianna-threats');
+        threats.textContent = '';
+        (dianna.threat_types || []).forEach(threat => {
+            const row = document.createElement('div');
+            row.className = 'dianna-threat';
+            const label = document.createElement('span');
+            label.textContent = threatLabel(threat.threat_type);
+            label.title = threat.threat_type;
+            const bar = document.createElement('div');
+            bar.className = 'dianna-bar';
+            const fill = document.createElement('span');
+            fill.style.width = `${Math.max(0, Math.min(100, threat.probability))}%`;
+            bar.appendChild(fill);
+            const pct = document.createElement('span');
+            pct.textContent = `${threat.probability}%`;
+            row.append(label, bar, pct);
+            threats.appendChild(row);
+        });
+
+        // DIANNA's write-up is plain text from the server: render as text, never HTML
+        document.getElementById('dianna-analysis').textContent = dianna.analysis || dianna.description ||
+            (dianna.category === 'pending' ? 'DIANNA is still analyzing this file.' : 'No written analysis was returned.');
+        diannaModal.classList.add('active');
+    }
+
+    document.getElementById('dianna-close').addEventListener('click', () => diannaModal.classList.remove('active'));
+    diannaModal.addEventListener('click', event => {
+        if (event.target === diannaModal) diannaModal.classList.remove('active');
+    });
+    document.getElementById('dianna-copy').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const ok = await copyText(document.getElementById('dianna-analysis').textContent);
+        button.innerHTML = ok ? '<i class="fa fa-check"></i> Copied' : '<i class="fa fa-times"></i> Copy failed';
+        setTimeout(() => { button.innerHTML = '<i class="fa fa-clipboard"></i> Copy analysis'; }, 1500);
+    });
+
+    async function testDiannaConnection() {
+        const result = document.getElementById('dianna-test-result');
+        result.textContent = 'Testing...';
+        result.className = 'test-result faded-message';
+        try {
+            const response = await fetch('/test_dianna_connection', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    base_url: document.getElementById('dianna-url').value.trim() || null,
+                    api_token: document.getElementById('dianna-token').value.trim() || null,
+                    msp_id: Number(document.getElementById('dianna-msp').value) || null,
+                })
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const quota = await response.json();
+            result.textContent = `Connected: ${quota.remainingFilesQuota} of ${quota.totalFilesQuota} analyses remaining ` +
+                `(max ${quota.maxFileSizeInMb} MB; ${quota.supportedFileTypeNames}).`;
+            result.className = 'test-result success-message';
+        } catch (error) {
+            result.textContent = error.message;
+            result.className = 'test-result failure-message';
+        }
+    }
+    document.getElementById('test-dianna-button').addEventListener('click', testDiannaConnection);
+
+    const DIANNA_RESTARTABLE = ['FAILED', 'TIMEOUT', 'TOO_MANY_REQUESTS'];
+    // in flight on the DIANNA server (or on the way there); queued rows wait in this app until there is room
+    const DIANNA_ACTIVE = ['uploading', 'restarting', 'pending'];
+
+    // DIANNA works through its queue slowly and times analyses out after ~30 minutes, so sending a big batch at once
+    // makes the tail of it time out. Keep at most this many analyses in progress; the rest wait as "Queued".
+    function diannaMaxInFlight() {
+        return Math.max(1, Number(globalConfig && globalConfig.dianna && globalConfig.dianna.max_in_flight) || 5);
+    }
+
+    function diannaCounts() {
+        const counts = { active: 0, queued: 0, pending: 0 };
+        currentResults.forEach(item => {
+            const category = item.dianna && item.dianna.category;
+            if (DIANNA_ACTIVE.includes(category)) counts.active += 1;
+            if (category === 'pending') counts.pending += 1;
+            if (category === 'queued') counts.queued += 1;
+        });
+        return counts;
+    }
+
+    // Timed-out/failed analyses are restarted on the file DIANNA already has; everything else is uploaded.
+    async function sendSelectedToDianna() {
+        const selectedHashes = getSelectedHashes();
+        if (!selectedHashes.length) {
+            setSummary('No rows selected.');
+            return;
+        }
+        const busy = new Set(selectedHashes.filter(hash => {
+            const dianna = resultByHash.get(hash).dianna;
+            return dianna && (DIANNA_ACTIVE.includes(dianna.category) || dianna.category === 'queued');
+        }));
+        const candidates = selectedHashes.filter(hash => !busy.has(hash));
+        if (!candidates.length) {
+            setSummary('The selected samples are already queued or being analyzed by DIANNA.');
+            return;
+        }
+        const restartable = candidates.filter(hash => {
+            const dianna = resultByHash.get(hash).dianna;
+            return dianna && dianna.analysis_id && DIANNA_RESTARTABLE.includes(dianna.status);
+        });
+        const restartSet = new Set(restartable);
+        const uploads = candidates.filter(hash => !restartSet.has(hash));
+
+        // uploads use DIANNA quota, so confirm with the numbers first
+        let quotaText = '';
+        try {
+            const response = await fetch('/dianna/quota');
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const quota = await response.json();
+            if (quota.remainingFilesQuota < uploads.length &&
+                !confirm(`Only ${quota.remainingFilesQuota} DIANNA analyses remain, but ${uploads.length} samples need uploading. ` +
+                    'Uploads beyond the quota will fail. Continue?')) return;
+            quotaText = ` (${quota.remainingFilesQuota} of ${quota.totalFilesQuota} remaining)`;
+        } catch (error) {
+            setSummary(`DIANNA is not available: ${error.message}`);
+            return;
+        }
+        const plan = [
+            uploads.length && `upload ${uploads.length} sample(s), using ${uploads.length} analyses of your quota${quotaText}`,
+            restartable.length && `restart ${restartable.length} timed-out/failed analysis(es) without re-uploading`,
+        ].filter(Boolean).join(' and ');
+        const pacing = candidates.length > diannaMaxInFlight()
+            ? `\n\nUp to ${diannaMaxInFlight()} run at a time; the rest wait as "Queued" (adjust in Settings → DIANNA).` : '';
+        if (!confirm(`Send to DIANNA: ${plan}?${pacing}`)) return;
+
+        const now = new Date().toISOString();
+        uploads.forEach(hash => setRowDianna(hash, { category: 'queued', action: 'upload', queued_at: now }));
+        restartable.forEach(hash => {
+            const previous = resultByHash.get(hash).dianna;
+            setRowDianna(hash, { ...previous, category: 'queued', action: 'restart', queued_at: now });
+        });
+        const skipped = busy.size ? ` ${busy.size} already in progress were skipped.` : '';
+        setSummary(`Queued ${candidates.length} sample(s) for DIANNA; up to ${diannaMaxInFlight()} are analyzed at a time.${skipped}`);
+        pumpDiannaQueue();
+    }
+    document.getElementById('dianna-selected-button').addEventListener('click', sendSelectedToDianna);
+
+    let diannaPumping = false;
+
+    // Sends queued rows while fewer than diannaMaxInFlight() analyses are in progress; safe to call repeatedly.
+    async function pumpDiannaQueue() {
+        if (diannaPumping) return;
+        diannaPumping = true;
+        try {
+            while (true) {
+                const room = diannaMaxInFlight() - diannaCounts().active;
+                const queued = currentResults.filter(item => item.dianna && item.dianna.category === 'queued');
+                if (room <= 0 || !queued.length) break;
+                queued.sort((a, b) => String(a.dianna.queued_at).localeCompare(String(b.dianna.queued_at)));
+                await submitDiannaBatch(queued.slice(0, room));
+            }
+        } catch (error) {
+            setSummary(`Sending to DIANNA failed: ${error.message}`);
+        } finally {
+            diannaPumping = false;
+            ensureDiannaPolling();
+            updateDiannaActivity();
+        }
+    }
+
+    async function submitDiannaBatch(batch) {
+        const restarts = batch.filter(item => item.dianna.action === 'restart' && item.dianna.analysis_id);
+        const uploads = batch.filter(item => !restarts.includes(item));
+        restarts.forEach(item => setRowDianna(item.sha256_hash, { ...item.dianna, category: 'restarting' }));
+        uploads.forEach(item => setRowDianna(item.sha256_hash, { category: 'uploading', queued_at: item.dianna.queued_at }));
+        updateDiannaActivity();
+
+        if (restarts.length) {
+            try {
+                const response = await fetch('/dianna/restart', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ analysis_ids: restarts.map(item => item.dianna.analysis_id) })
+                });
+                if (!response.ok) throw new Error(await errorDetail(response));
+                const { results } = await response.json();
+                restarts.forEach(item => {
+                    const update = results[String(item.dianna.analysis_id)];
+                    setRowDianna(item.sha256_hash, update
+                        ? { ...update, auto_restarted: item.dianna.auto_restarted }
+                        : { ...item.dianna, category: 'error', description: 'No restart result returned' });
+                });
+            } catch (error) {
+                restarts.forEach(item => setRowDianna(item.sha256_hash,
+                    { ...item.dianna, category: 'error', description: `Restart failed: ${error.message}` }));
+            }
+        }
+
+        if (uploads.length) {
+            try {
+                const response = await fetch('/results/dianna', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+                    body: JSON.stringify({
+                        file_infos: uploads.map(item => ({ ...item, dpa_verdict: scannedCategory(item) })),
+                        hashes: uploads.map(item => item.sha256_hash),
+                        repository: currentRepository
+                    })
+                });
+                if (!response.ok) throw new Error(await errorDetail(response));
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                while (true) {
+                    const { value, done: streamDone } = await reader.read();
+                    if (value) buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = streamDone ? '' : lines.pop();
+                    for (const line of lines) {
+                        if (!line.trim()) continue;
+                        const message = JSON.parse(line);
+                        if (message.type === 'result') setRowDianna(message.sha256_hash, message.dianna);
+                    }
+                    if (streamDone) break;
+                }
+            } catch (error) {
+                uploads.forEach(item => {
+                    if (item.dianna.category === 'uploading') {
+                        setRowDianna(item.sha256_hash, { category: 'error', description: `Upload failed: ${error.message}` });
+                    }
+                });
+            }
+            uploads.forEach(item => {
+                if (item.dianna.category === 'uploading') {
+                    setRowDianna(item.sha256_hash, { category: 'error', description: 'No upload result returned' });
+                }
+            });
+        }
+    }
+
+    function pendingDiannaIds() {
+        return currentResults
+            .filter(item => item.dianna && item.dianna.category === 'pending' && item.dianna.analysis_id)
+            .map(item => item.dianna.analysis_id);
+    }
+
+    function updateDiannaActivity() {
+        const { pending, queued } = diannaCounts();
+        if (!pending && !queued) {
+            if (diannaPollActivity) diannaPollActivity.end();
+            diannaPollActivity = null;
+            return;
+        }
+        const label = `DIANNA: ${pending} analyzing` + (queued ? `, ${queued} queued` : '');
+        if (diannaPollActivity) diannaPollActivity.update(label);
+        else diannaPollActivity = startActivity(label);
+    }
+
+    // Polls DIANNA while any row is in progress or queued; safe to call repeatedly.
+    function ensureDiannaPolling() {
+        const { pending, queued } = diannaCounts();
+        if (diannaPollTimer || (!pending && !queued)) return;
+        updateDiannaActivity();
+        diannaPollTimer = setTimeout(pollDianna, 3000);
+    }
+
+    async function pollDianna() {
+        diannaPollTimer = null;
+        const ids = pendingDiannaIds();
+        if (ids.length) {
+            try {
+                const response = await fetch('/dianna/results', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ analysis_ids: ids })
+                });
+                if (response.ok) {
+                    const { results } = await response.json();
+                    currentResults.forEach(item => {
+                        const dianna = item.dianna;
+                        const update = dianna && dianna.category === 'pending' && results[String(dianna.analysis_id)];
+                        // keep polling through transient errors (network, server restart); final errors replace pending
+                        if (!update || !(update.status || !update.retry)) return;
+                        if (update.status === 'TIMEOUT' && !dianna.auto_restarted) {
+                            // DIANNA ran out of time (usually a backlog): restart it once automatically, back of the queue
+                            setRowDianna(item.sha256_hash, { ...update, category: 'queued', action: 'restart',
+                                auto_restarted: true, queued_at: new Date().toISOString() });
+                        } else {
+                            setRowDianna(item.sha256_hash, { ...update, auto_restarted: dianna.auto_restarted });
+                        }
+                    });
+                }
+            } catch (error) {
+                console.warn('DIANNA poll failed:', error);
+            }
+        }
+        currentResults.forEach(item => {
+            const dianna = item.dianna;
+            if (dianna && dianna.category === 'pending' && dianna.pending_since &&
+                Date.now() - Date.parse(dianna.pending_since) > DIANNA_MAX_PENDING_MS) {
+                setRowDianna(item.sha256_hash, { ...dianna, category: 'error',
+                    description: 'No final DIANNA result after 45 minutes. Send it to DIANNA again to retry.' });
+            }
+        });
+        await pumpDiannaQueue();  // refill freed slots from the queue
+        const { pending, queued } = diannaCounts();
+        if (!pending && !queued) {
+            stopDiannaPolling();
+            if (tableView.sortKey === 'dianna') applyTableView({ keepScroll: true });
+            return;
+        }
+        updateDiannaActivity();
+        if (!diannaPollTimer) diannaPollTimer = setTimeout(pollDianna, DIANNA_POLL_MS);
+    }
+
+    function stopDiannaPolling() {
+        clearTimeout(diannaPollTimer);
+        diannaPollTimer = null;
+        updateDiannaActivity();
+    }
+
+    /************************************************************************
+     * Export: selected rows, or every row in the current (filtered/sorted) view when nothing is selected
+     ************************************************************************/
+    const EXPORT_COLUMNS = [
+        ['sha256', i => i.sha256_hash],
+        ['file_name', i => i.file_name],
+        ['file_ext', i => i.file_ext],
+        ['file_type', i => i.file_type],
+        ['file_size', i => i.file_size],
+        ['first_seen', i => i.first_seen],
+        ['vt_positives', i => i.last_analysis_stats],
+        ['local_path', i => i.local_path],
+        ['dsxa_category', i => i.dsxa && i.dsxa.category],
+        ['dsxa_verdict', i => i.dsxa && i.dsxa.verdict],
+        ['dsxa_threat_type', i => i.dsxa && i.dsxa.threat_type],
+        ['dsxa_file_type', i => i.dsxa && i.dsxa.file_type],
+        ['dsxa_reason', i => i.dsxa && (i.dsxa.reason || i.dsxa.description)],
+        ['dianna_category', i => i.dianna && i.dianna.category],
+        ['dianna_status', i => i.dianna && i.dianna.status],
+        ['dianna_top_threat', i => i.dianna && (i.dianna.threat_types || [])[0] && i.dianna.threat_types[0].threat_type],
+        ['dianna_top_probability', i => i.dianna && (i.dianna.threat_types || [])[0] && i.dianna.threat_types[0].probability],
+        ['dianna_threat_types', i => i.dianna && (i.dianna.threat_types || []).map(t => `${t.threat_type}:${t.probability}`).join('; ')],
+        ['dianna_analysis_id', i => i.dianna && i.dianna.analysis_id],
+        ['dianna_analysis', i => i.dianna && (i.dianna.analysis || i.dianna.description)],
+    ];
+
+    function csvCell(value) {
+        if (value === null || value === undefined) return '';
+        let text = String(value);
+        // file names come from VT/disk: keep spreadsheets from evaluating them as formulas
+        if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+        return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    }
+
+    function buildCsv(rows) {
+        const lines = [EXPORT_COLUMNS.map(([name]) => name).join(',')];
+        rows.forEach(item => lines.push(EXPORT_COLUMNS.map(([, get]) => csvCell(get(item))).join(',')));
+        return '\ufeff' + lines.join('\r\n') + '\r\n';  // BOM so Excel reads UTF-8
+    }
+
+    async function exportCsv() {
+        const selected = new Set(getSelectedHashes());
+        const rows = selected.size ? tableRows.filter(item => selected.has(item.sha256_hash)) : tableRows;
+        if (!rows.length) {
+            setSummary('Nothing to export.');
+            return;
+        }
+        const base = (setNameInput.value.trim() || 'sample-set').replace(/[^A-Za-z0-9 ._-]+/g, '_');
+        const fileName = `${base} ${new Date().toISOString().slice(0, 10)}.csv`;
+        const scope = selected.size ? `${rows.length} selected row(s)` : `${rows.length} row(s)`;
+        const csv = buildCsv(rows);
+        try {
+            if (isDesktopApp()) {
+                const path = await window.pywebview.api.save_text_file(fileName, csv);
+                if (!path) return;  // cancelled
+                setSummary(`Exported ${scope} to ${path}`);
+                showRevealFolder(path.replace(/[\/\\][^\/\\]*$/, ''));
+            } else {
+                const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = fileName;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                URL.revokeObjectURL(url);
+                setSummary(`Exported ${scope} to ${fileName}`);
+            }
+        } catch (error) {
+            setSummary(`Export failed: ${error.message || error}`);
+        }
+    }
+    document.getElementById('export-button').addEventListener('click', exportCsv);
+
+    /************************************************************************
+     * DSX/A verdict details (click the DSX/A pill)
+     ************************************************************************/
+    const dsxaModal = document.getElementById('dsxa-modal');
+    let dsxaModalText = '';
+
+    function openDsxaModal(item) {
+        const result = item.dsxa || {};
+        const style = VERDICT_STYLES[result.category] || VERDICT_STYLES.unknown;
+        const name = item.file_name ? item.file_name + (item.local_path && item.file_ext ? `.${item.file_ext}` : '') : '';
+        const fields = [
+            ['File', name],
+            ['SHA256', item.sha256_hash],
+            ['Local path', item.local_path],
+            ['Verdict', result.verdict],
+            ['Category', style.label],
+            ['Description', result.description],
+            ['Reason', result.reason],
+            ['Threat type', result.threat_type],
+            ['File type', result.file_type],
+            ['File size', result.file_size_in_bytes != null && `${result.file_size_in_bytes.toLocaleString()} bytes`],
+            ['Files scanned in archive', result.container_files_scanned],
+            ['Scan time', result.scan_duration_ms != null && `${result.scan_duration_ms} ms`],
+            ['Scanned', result.scanned_at && new Date(result.scanned_at).toLocaleString()],
+            ['Scan GUID', result.scan_guid],
+        ].filter(([, value]) => value !== undefined && value !== null && value !== '' && value !== false);
+
+        const meta = document.getElementById('dsxa-meta');
+        meta.textContent = '';
+        fields.forEach(([label, value]) => {
+            const dt = document.createElement('dt');
+            dt.textContent = label;
+            const dd = document.createElement('dd');
+            dd.textContent = value;
+            if (label === 'File' || label === 'SHA256') dd.appendChild(copyIcon(String(value), `Copy ${label === 'File' ? 'file name' : label}`));
+            meta.append(dt, dd);
+        });
+        dsxaModalText = fields.map(([label, value]) => `${label}: ${value}`).join('\n');
+        dsxaModal.classList.add('active');
+    }
+
+    document.getElementById('dsxa-close').addEventListener('click', () => dsxaModal.classList.remove('active'));
+    dsxaModal.addEventListener('click', event => {
+        if (event.target === dsxaModal) dsxaModal.classList.remove('active');
+    });
+    document.getElementById('dsxa-copy').addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const ok = await copyText(dsxaModalText);
+        button.innerHTML = ok ? '<i class="fa fa-check"></i> Copied' : '<i class="fa fa-times"></i> Copy failed';
+        setTimeout(() => { button.innerHTML = '<i class="fa fa-clipboard"></i> Copy details'; }, 1500);
+    });
+
+    // Look up pasted hashes before adding metadata rows; file bytes are fetched only when scanning/downloading.
+    const hashesInput = document.getElementById('hashes-input');
+    const hashesSubmit = document.getElementById('hashes-submit');
+    let unresolvedHashes = [];
+
+    function previewPastedHashes() {
+        const parsed = extractSha256(hashesInput.value);
+        const known = new Set(currentResults.map(item => item.sha256_hash.toLowerCase()));
+        const fresh = parsed.hashes.filter(hash => !known.has(hash));
+        const existing = parsed.hashes.length - fresh.length;
+        const feedback = document.getElementById('hashes-feedback');
+        if (!parsed.hashes.length) {
+            feedback.textContent = hashesInput.value.trim()
+                ? 'No complete SHA256 hashes found. Each must contain exactly 64 hexadecimal characters.'
+                : 'Paste text above to preview the hashes.';
+        } else {
+            feedback.textContent = `${parsed.hashes.length.toLocaleString()} unique SHA256 hash(es) found · ` +
+                `${fresh.length.toLocaleString()} new` + (existing ? ` · ${existing} already in this set` : '') +
+                (parsed.duplicates ? ` · ${parsed.duplicates} repeated in the pasted text` : '');
+        }
+        const preview = document.getElementById('hashes-preview');
+        preview.textContent = '';
+        parsed.hashes.slice(0, 3).forEach(hash => {
+            const li = document.createElement('li');
+            li.textContent = hash;
+            preview.appendChild(li);
+        });
+        if (parsed.hashes.length > 3) {
+            const li = document.createElement('li');
+            li.textContent = `…and ${parsed.hashes.length - 3} more`;
+            preview.appendChild(li);
+        }
+        hashesSubmit.disabled = sampleImportBusy || !fresh.length;
+        hashesSubmit.title = parsed.hashes.length && !fresh.length ? 'All hashes are already in this set' : '';
+        return { ...parsed, fresh, existing };
+    }
+
+    function closeHashesModal() {
+        if (hashesInput.disabled) return;
+        hashesInput.value = '';
+        document.getElementById('hashes-results').hidden = true;
+        document.getElementById('hashes-results-text').textContent = '';
+        unresolvedHashes = [];
+        previewPastedHashes();
+        hashesInput.focus();
+    }
+
+    document.getElementById('add-hashes-button').addEventListener('click', () => {
+        selectSampleSource('hashes');
+        if (!hashesInput.disabled && document.getElementById('hashes-results').hidden) previewPastedHashes();
+        hashesInput.focus();
+    });
+    hashesInput.addEventListener('input', previewPastedHashes);
+    document.getElementById('hashes-cancel').addEventListener('click', closeHashesModal);
+
+    hashesSubmit.addEventListener('click', async () => {
+        if (sampleImportBusy) return;
+        const parsed = previewPastedHashes();
+        if (!parsed.fresh.length) return;
+        sampleImportBusy = true;
+        const controls = ['hashes-cancel', 'import-submit', 'import-cancel', 'open-set-button', 'clear-set-button']
+            .map(id => document.getElementById(id));
+        const previousDisabled = controls.map(button => button.disabled);
+        controls.forEach(button => { button.disabled = true; });
+        hashesInput.disabled = true;
+        hashesSubmit.disabled = true;
+        const originalLabel = hashesSubmit.innerHTML;
+        hashesSubmit.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Checking VT…';
+        const activity = startActivity(`Checking 0/${parsed.fresh.length} hashes on VirusTotal`);
+        const results = [];
+        const rows = [];
+        const counts = {found: 0, not_found: 0, error: 0, not_checked: 0};
+        const details = document.getElementById('hashes-results');
+        const detailsText = document.getElementById('hashes-results-text');
+        details.hidden = false;
+        details.open = true;
+        detailsText.textContent = '';
+        unresolvedHashes = [];
+        document.getElementById('hashes-copy-unresolved').hidden = true;
+        let failure = null;
+        let receivedSummary = false;
+        function progress() {
+            const message = `${results.length}/${parsed.fresh.length} checked · ${counts.found} found · ` +
+                `${counts.not_found} not found · ${counts.error} failed · ${counts.not_checked} not checked` +
+                (parsed.existing ? ` · ${parsed.existing} already in set` : '');
+            document.getElementById('hashes-feedback').textContent = message;
+            setSummary(`VirusTotal hash lookup: ${message}`);
+            activity.update(`Checking ${results.length}/${parsed.fresh.length} hashes on VirusTotal`);
+        }
+        progress();
+        try {
+            const response = await fetch('/samples/hashes', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({hashes: parsed.fresh}),
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            while (true) {
+                const {value, done} = await reader.read();
+                buffer += decoder.decode(value, {stream: !done});
+                const lines = buffer.split('\n');
+                buffer = done ? '' : lines.pop();
+                for (const line of lines) {
+                    if (!line.trim()) continue;
+                    const item = JSON.parse(line);
+                    if (item.type === 'summary') { receivedSummary = true; continue; }
+                    if (item.type !== 'result') continue;
+                    results.push(item);
+                    counts[item.status] = (counts[item.status] || 0) + 1;
+                    if (item.status === 'found') rows.push(item.row);
+                }
+                progress();
+                if (done) break;
+            }
+            if (!receivedSummary || results.length !== parsed.fresh.length) throw new Error('Lookup interrupted; retry unresolved hashes.');
+        } catch (error) {
+            failure = error.message;
+        } finally {
+            // Keep successful lookups even if a later request or the stream failed.
+            let added = 0;
+            if (results.length) {
+                added = addResults(rows, {
+                    search: {hashes: parsed.fresh, lookup_counts: counts}, searched_at: new Date().toISOString(),
+                });
+            }
+            const completed = new Set(results.map(item => item.sha256_hash));
+            const unchecked = parsed.fresh.filter(hash => !completed.has(hash));
+            unresolvedHashes = results.filter(item => item.status !== 'found').map(item => item.sha256_hash).concat(unchecked);
+            const labels = {found: 'Found', not_found: 'Not found', error: 'Failed', not_checked: 'Not checked'};
+            detailsText.textContent = [
+                ...results.map(item => `${item.sha256_hash} — ${labels[item.status]}: ${item.row?.file_name || item.message}`),
+                ...unchecked.map(hash => `${hash} — Not checked${failure ? ': ' + failure : ''}`),
+            ].join('\n');
+            document.getElementById('hashes-copy-unresolved').hidden = !unresolvedHashes.length;
+            const summary = `Added ${added} sample(s) from VirusTotal · ${counts.not_found} not found · ` +
+                `${counts.error} failed · ${counts.not_checked + unchecked.length} not checked` +
+                (parsed.existing ? ` · ${parsed.existing} already in set` : '') + (failure ? `. ${failure}` : '.');
+            document.getElementById('hashes-feedback').textContent = summary;
+
+            setSummary(summary);
+            activity.end();
+            sampleImportBusy = false;
+            controls.forEach((button, index) => { button.disabled = previousDisabled[index]; });
+            hashesInput.disabled = false;
+            hashesSubmit.innerHTML = originalLabel;
+            const known = new Set(currentResults.map(item => item.sha256_hash.toLowerCase()));
+            hashesSubmit.disabled = !parsed.hashes.some(hash => !known.has(hash));
+        }
+    });
+    document.getElementById('hashes-copy-unresolved').addEventListener('click', async event => {
+        const ok = await copyText(unresolvedHashes.join('\n'));
+        event.currentTarget.textContent = ok ? 'Copied unresolved hashes' : 'Could not copy hashes';
+    });
+
+    // Source tabs are views over independent draft forms; all of them feed the same sample set.
+    const sampleSources = [
+        { key: 'search', tab: 'source-search-tab', panel: 'source-search-panel' },
+        { key: 'hashes', tab: 'add-hashes-button', panel: 'hashes-modal' },
+        { key: 'local', tab: 'import-button', panel: 'import-modal' },
+    ];
+    function selectSampleSource(key) {
+        sampleSources.forEach(source => {
+            const active = source.key === key;
+            const tab = document.getElementById(source.tab);
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+            document.getElementById(source.panel).hidden = !active;
+        });
+    }
+    document.getElementById('source-search-tab').addEventListener('click', () => selectSampleSource('search'));
+    sampleSources.forEach((source, index) => {
+        document.getElementById(source.tab).addEventListener('keydown', event => {
+            let next;
+            if (event.key === 'ArrowRight') next = (index + 1) % sampleSources.length;
+            else if (event.key === 'ArrowLeft') next = (index + sampleSources.length - 1) % sampleSources.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = sampleSources.length - 1;
+            else return;
+            event.preventDefault();
+            const tab = document.getElementById(sampleSources[next].tab);
+            tab.click();
+            tab.focus();
+        });
+    });
+
+    // Expose handlers used by inline onclick attributes.
+    window.putConfig = putConfig;
+    document.getElementById('test-scanner-button').addEventListener('click', testDPAConnection);
+</script>
+</html>

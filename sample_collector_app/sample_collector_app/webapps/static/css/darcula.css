@@ -1,0 +1,91 @@
+/*
+body {
+    background-color: #2b2b2b;
+    font-family: 'Ubuntu', 'Lucida Grande', 'Lucida Sans Unicode', 'Geneva', 'Verdana', sans-serif;
+    color: #ccc;
+    font-file_sizes: 14px;
+}
+*/
+/* Set the background color and font family for the entire page */
+body {
+    background-color: #282a36;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #fff
+}
+
+/* Style the navigation bar */
+.navbar {
+    background-color: #44475a;
+    display: block;
+    float: left;
+    padding: 16px 8px;
+    width: 100%;
+    border: none;
+    height: 100%;
+}
+
+/* Style the links in the navigation bar */
+.navbar button {
+    color: #f8f8f2;
+    text-decoration: none;
+    margin: 0 10px;
+    padding: 8px 16px;
+}
+
+/* Style the active link */
+.navbar button.active {
+  border-bottom: 2px solid #50fa7b;
+}
+
+/* Style the hover effect */
+.navbar button:hover {
+  border-bottom: 2px solid #bd93f9;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: #fff;
+}
+
+a {
+  color: #569cd6;
+}
+
+input, textarea, select {
+  background-color: #333;
+  color: #ccc;
+  border: 2px solid #666;
+}
+
+/*
+button {
+  background-color: #569cd6;
+  color: #fff;
+  border: 2px solid #fff;
+  cursor: pointer;
+}
+*/
+div {
+  background-color: inherit;
+}
+
+button {
+    background-color: inherit;
+    color: inherit;
+    font-size: 16px;
+    border: none;
+    cursor: pointer;
+}
+
+table, th, td {
+  border: 2px solid #666;
+}
+
+th {
+  background-color: #333;
+  color: #ccc;
+}
+
+td {
+  background-color: #444;
+  color: #ccc;
+}

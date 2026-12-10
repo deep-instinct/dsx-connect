@@ -1,0 +1,3 @@
+include requirements.txt README.md CHANGELOG.md MIGRATION.md
+recursive-include desktop *.py *.spec *.sh *.ps1 *.md *.svg *.icns
+recursive-include tests *.py *.mjs

@@ -276,3 +276,22 @@ async def test_write_file_handler_uploads_to_requested_bucket(monkeypatch):
         "uri": "s3://bucket-requested/inbox/payload.txt",
     }
     assert calls == [("bucket-requested", "inbox/payload.txt", b"hello")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('buckets', [[], ['bucket-a']])
+async def test_repo_check_account_discovery_without_fixed_bucket(monkeypatch, buckets):
+    import connectors.aws_s3.aws_s3_connector as s3c
+    monkeypatch.setattr(s3c.config, 'asset_bucket', '')
+    monkeypatch.setattr(s3c.aws_s3_client, 'buckets', lambda: buckets)
+    assert (await s3c.repo_check_handler()).status.value == 'success'
+
+
+@pytest.mark.asyncio
+async def test_repo_check_account_discovery_reports_denied_access(monkeypatch):
+    import connectors.aws_s3.aws_s3_connector as s3c
+    monkeypatch.setattr(s3c.config, 'asset_bucket', '')
+    def denied():
+        raise RuntimeError('AccessDenied')
+    monkeypatch.setattr(s3c.aws_s3_client, 'buckets', denied)
+    assert (await s3c.repo_check_handler()).status.value == 'error'

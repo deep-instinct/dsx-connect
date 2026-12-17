@@ -10,6 +10,7 @@ from pathlib import Path
 import tempfile
 from urllib.parse import quote
 
+from shared.protection.filters import EffectiveSelection
 from shared.graph.drive import build_drive_item_path
 from shared.graph.drive_inventory import InventoryInputError, within
 from shared.file_ops import relpath_matches_filter
@@ -17,8 +18,9 @@ from shared.models.connector_models import ScanRequestModel
 
 
 class SharePointScopeMonitor:
-    def __init__(self, client_getter, scopes_getter, enqueue, state_directory):
+    def __init__(self, client_getter, scopes_getter, enqueue, state_directory, *, restriction=""):
         self.client_getter, self.scopes_getter, self.enqueue = client_getter, scopes_getter, enqueue
+        self.restriction = restriction
         self.directory = Path(state_directory) / "sharepoint-deltas"
 
     def path(self, tenant, drive):
@@ -44,7 +46,8 @@ class SharePointScopeMonitor:
             selector = scope["resource_selector"]
             inv = await client.inventory(scope=selector)
             group = groups.setdefault(inv.drive_id, {"inventory": inv, "scopes": []})
-            group["scopes"].append((scope["scope_id"], inv.scope_path(selector)))
+            selection = EffectiveSelection(scope.get("protection_policy", scope.get("post_scan_policy")), self.restriction)
+            group["scopes"].append((scope["scope_id"], inv.scope_path(selector), selection))
         queued = 0
         for drive, group in groups.items():
             inv = group["inventory"]
@@ -72,10 +75,13 @@ class SharePointScopeMonitor:
                         # be determined: doing so could silently lose a change.
                         raise InventoryInputError("delta_item_parent_path_missing")
                     item_path = build_drive_item_path(parent, item.get("name") or "")
-                    matches = [(scope_id, root) for scope_id, root in group["scopes"] if within(item_path, root)]
+                    matches = [(scope_id, root, selection) for scope_id, root, selection in group["scopes"] if within(item_path, root)]
                     if not matches or not relpath_matches_filter(item_path, inv.file_filter):
                         continue
-                    scope_id, _ = max(matches, key=lambda value: len(value[1]))
+                    scope_id, root, selection = max(matches, key=lambda value: len(value[1]))
+                    relative = item_path[len(root):].strip("/") if root else item_path
+                    if not selection.allows(relative, repository_path=inv.selector(item_path)):
+                        continue
                     request = ScanRequestModel(
                         location=f"spitem://{quote(inv.tenant_id, safe='')}/{quote(drive, safe='')}/{quote(item['id'], safe='')}",
                         metainfo=inv.selector(item_path), size_in_bytes=item.get("size"), scan_source="connector_monitor",

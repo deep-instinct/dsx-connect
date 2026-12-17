@@ -483,6 +483,12 @@ class ControlPlaneService:
                     status_code=status.HTTP_409_CONFLICT,
                     detail={
                         "code": "scope_overlap",
+                        "conflicting_asset_name": existing.display_name,
+                        "conflicting_selector": existing.resource_selector,
+                        "message": (f"This overlaps protected asset '{existing.display_name}' "
+                                    f"({existing.resource_selector}). To change its profile, select that asset "
+                                    "in Protected Assets. To protect a parent or child instead, remove the "
+                                    "existing protection first; overlapping roots cannot both be protected."),
                         "conflicting_scope_id": existing.scope_id,
                         "integration_id": integration_id,
                     },
@@ -520,6 +526,16 @@ class ControlPlaneService:
 
     def update_scope(self, scope_id: str, payload: ProtectedScopeUpdate, *, expected_updated_at: str | None = None) -> ProtectedScopeRecord:
         current = self.get_scope_or_404(scope_id)
+        selector = current.normalized_selector
+        if payload.resource_selector is not None:
+            integration = self.get_integration_or_404(current.integration_id)
+            raw = payload.resource_selector
+            selector = normalize_selector(current.scope_type, raw)
+            if (integration.platform != "filesystem" or current.scope_type != "path"
+                    or any(part in {".", ".."} for part in raw.split("/"))
+                    or any(char in raw for char in "\\*?[]%")
+                    or not selector.startswith(current.normalized_selector.rstrip("/") + "/")):
+                raise HTTPException(422, "A filesystem scope root can only be narrowed to a literal child path")
         enabling_monitor = (payload.mode or current.mode) == "monitor" and (payload.mode == "monitor" or payload.enabled is True)
         if enabling_monitor and payload.enabled is not False:
             self._validate_monitoring_support(current.integration_id)
@@ -528,11 +544,11 @@ class ControlPlaneService:
         self._validate_overlap(
             integration_id=current.integration_id,
             scope_type=current.scope_type,
-            normalized_selector=current.normalized_selector,
+            normalized_selector=selector,
             exclude_scope_id=scope_id,
         )
         kwargs = {"expected_updated_at": expected_updated_at} if expected_updated_at is not None else {}
-        row = self.repo.update_scope(scope_id, payload, normalized_selector=current.normalized_selector, **kwargs)
+        row = self.repo.update_scope(scope_id, payload, normalized_selector=selector, **kwargs)
         if row is None and expected_updated_at is not None:
             raise HTTPException(status_code=409, detail="Scope changed after review; refresh and review again")
         if row is None:

@@ -23,6 +23,8 @@ class SharepointConnectorConfig(BaseConnectorConfig):
 
     You can also read in an optional .env file, which will be ignored is not available
     """
+    sp_remediation_enabled: bool = False
+
     repository_auth: EntraAuthSettings | None = Field(
         default=None, description="Shared authentication settings; legacy Entra fields remain supported.",
     )

@@ -17,7 +17,7 @@ def env(monkeypatch):
     monkeypatch.setattr(settings, "job_bus_backend", "memory")
     app = create_app()
     cp = app.state.control_plane_service
-    cp.create_integration(IntegrationCreate(integration_id="gcs", platform="gcs", platform_key="test", display_name="GCS"))
+    cp.create_integration(IntegrationCreate(integration_id="gcs", platform="gcs", platform_key="test", display_name="GCS", capability_read=True, capability_enumerate=True))
     return app, cp, TestClient(app)
 
 
@@ -166,3 +166,27 @@ def test_concurrent_scope_edit_at_write_is_not_overwritten(env, monkeypatch):
     result = apply(client, operation)
     assert result['progress']['failed'] == 1
     assert cp.get_scope_or_404(original_scope.scope_id).post_scan_policy['policy_id'] == 'concurrent'
+
+
+@pytest.mark.parametrize('change',[{'enabled':False},{'capability_read':False},{'capability_enumerate':False}])
+def test_bulk_actions_skip_disabled_or_incapable_connectors(env,change):
+    from dsx_connect_v2.control_plane.models import IntegrationUpdate
+    _,cp,client=env
+    scope(cp,'protected')
+    cp.update_integration('gcs',IntegrationUpdate(**change))
+    for action,selector in [('apply','new'),('scan','protected')]:
+        operation=plan(client,request([selector],action=action))
+        assert operation['review']['skip']==1
+        assert apply(client,operation)['progress']['skipped']==1
+    assert len(cp.list_scopes())==1
+
+
+
+def test_connector_capability_changes_after_review_are_rechecked(env):
+    from dsx_connect_v2.control_plane.models import IntegrationUpdate
+    _,cp,client=env
+    operation=plan(client,request(['new']))
+    cp.update_integration('gcs',IntegrationUpdate(capability_read=False))
+    result=apply(client,operation)
+    assert result['progress']['failed']==1
+    assert not cp.list_scopes()

@@ -5,6 +5,7 @@ import json
 import hashlib
 from collections import OrderedDict
 from threading import Lock
+from time import monotonic
 import re
 import ssl
 import statistics
@@ -622,6 +623,7 @@ class UIAssetSummary(BaseModel):
     selector: str
     coverage_state: str = "unknown"
     matching_scope_id: str | None = None
+    protected_subpaths: list[dict[str, Any]] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -647,6 +649,7 @@ class UIProtectedAssetSummary(BaseModel):
     selector: str
     coverage_state: str = "unknown"
     matching_scope_id: str | None = None
+    protected_subpaths: list[dict[str, Any]] = Field(default_factory=list)
     scan_schedule: ScanSchedule | None = None
     monitoring_configured: bool = False
     monitoring_supported: bool = False
@@ -709,6 +712,12 @@ class UIPolicySummary(BaseModel):
 
 class UIPoliciesResponse(BaseModel):
     policies: list[UIPolicySummary] = Field(default_factory=list)
+
+
+class UISelectionTestRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    scope_id: str = Field(min_length=1)
+    definition: dict[str, Any] = Field(default_factory=dict)
 
 
 class UIScopePolicyUpdateRequest(BaseModel):
@@ -1176,6 +1185,8 @@ def _fetch_connector_objects_page(
     scope: str,
     limit: int,
     cursor: str | None,
+    protection_policy: dict | None = None,
+    timeout_seconds: float = 30.0,
 ) -> dict[str, Any] | None:
     endpoint = _build_connector_objects_url(
         base_url,
@@ -1185,22 +1196,47 @@ def _fetch_connector_objects_page(
         cursor=cursor,
     )
     if endpoint is None:
+        if protection_policy is not None:
+            raise HTTPException(502, "filtered_enumeration_unavailable")
         return None
-    request = urllib_request.Request(endpoint, method="GET", headers={"Accept": "application/json"})
+    if protection_policy is None:
+        request = urllib_request.Request(endpoint, method="GET", headers={"Accept": "application/json"})
+    else:
+        request = urllib_request.Request(endpoint.split("?", 1)[0] + "/query", method="POST",
+            data=json.dumps({"scope": scope, "limit": limit, "cursor": cursor,
+                             "protection_policy": protection_policy}).encode(),
+            headers={"Accept": "application/json", "Content-Type": "application/json"})
     try:
-        with urllib_request.urlopen(request, timeout=30.0) as response:
+        with urllib_request.urlopen(request, timeout=timeout_seconds) as response:
             body = response.read().decode("utf-8") or "{}"
     except urllib_error.HTTPError as exc:
-        if exc.code == 404:
+        if protection_policy is None and exc.code == 404:
             return None
         raise HTTPException(status_code=502, detail={"code": "connector_object_listing_http_error", "status_code": exc.code}) from exc
-    except (urllib_error.URLError, TimeoutError):
+    except (urllib_error.URLError, TimeoutError) as exc:
+        if protection_policy is not None:
+            raise HTTPException(502, "filtered_enumeration_unavailable") from exc
         return None
     try:
         payload = json.loads(body)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        if protection_policy is not None:
+            raise HTTPException(502, "invalid_filtered_enumeration_response") from exc
         return None
+    if protection_policy is not None and (not isinstance(payload, dict) or not payload.get("selection_applied")):
+        raise HTTPException(502, "connector_did_not_apply_selection")
     return payload if isinstance(payload, dict) else None
+
+
+def _connector_selection_policy(scope, integration, instances):
+    """Only push down when every live service replica advertises support."""
+    live = [row for row in instances if row.expires_at > utcnow()]
+    if not live or not all(row.capabilities.get("enumeration_filter") and (row.labels.get("selection") or {}).get("format") == "rsync-filter-v3" for row in live):
+        return None
+    from dsx_connect_v2.control_plane.config_models import resolve_policy_runtime_config
+    policy = resolve_policy_runtime_config(integration.config, scope.post_scan_policy)
+    return policy.model_dump(mode="json", exclude_none=True, include={
+        "protection_filter", "malicious_verdict", "non_compliance", "not_scanned", "remediation_plan_by_verdict"})
 
 
 def _protection_listing_predicate(scope, integration):
@@ -1230,6 +1266,7 @@ def _fetch_connector_object_listing(
     scope: str,
     max_items: int,
     accept=None,
+    protection_policy: dict | None = None,
     on_page=None,
     should_stop=None,
 ) -> tuple[list[dict[str, Any]], bool, int]:
@@ -1251,13 +1288,20 @@ def _fetch_connector_object_listing(
             scope=scope,
             limit=page_limit,
             cursor=cursor,
+            **({"protection_policy": protection_policy} if protection_policy is not None else {}),
         )
         if payload is None:
+            if protection_policy is not None:
+                raise HTTPException(502, "filtered_enumeration_unavailable")
             return objects, supported, pages
         supported = not bool(payload.get("unsupported"))
         if not supported:
+            if protection_policy is not None:
+                raise HTTPException(502, "filtered_enumeration_not_supported")
             return objects, supported, pages
         if str(payload.get("status") or "success").lower() != "success":
+            if protection_policy is not None:
+                raise HTTPException(502, "filtered_enumeration_failed")
             return objects, False, pages
         pages += 1
         for raw in payload.get("objects") or []:
@@ -1754,6 +1798,21 @@ def _selector_key(value: str | None) -> str:
 
 
 
+def _protected_subpaths(selector: str, scopes: list[ProtectedScopeRecord]) -> list[dict[str, Any]]:
+    from dsx_connect_v2.control_plane.service import normalize_selector
+    parent = normalize_selector("path", selector).rstrip("/") + "/"
+    children = []
+    for scope in scopes:
+        if scope.scope_type != "path" or not normalize_selector("path", scope.resource_selector).startswith(parent):
+            continue
+        policy = scope.post_scan_policy or {}
+        children.append({"scope_id": scope.scope_id, "display_name": scope.display_name,
+            "selector": scope.resource_selector, "enabled": scope.enabled,
+            "policy_id": policy.get("policy_id"),
+            "profile_name": policy.get("display_name") or policy.get("name") or policy.get("policy_id") or "Default Protection Profile"})
+    return sorted(children, key=lambda child: child["selector"])
+
+
 def _coverage_for_selector(selector: str, scopes: list[ProtectedScopeRecord]) -> tuple[str, str | None]:
     key = _selector_key(selector)
     for scope in scopes:
@@ -1763,6 +1822,8 @@ def _coverage_for_selector(selector: str, scopes: list[ProtectedScopeRecord]) ->
         }
         if key in candidates:
             return ("protected" if scope.enabled else "disabled"), scope.scope_id
+    if any(child["enabled"] for child in _protected_subpaths(selector, scopes)):
+        return "partial", None
     return "unprotected", None
 
 
@@ -1800,6 +1861,7 @@ def _summarize_assets(
                 selector=selector,
                 coverage_state=coverage_state,
                 matching_scope_id=matching_scope_id,
+                protected_subpaths=_protected_subpaths(selector, scopes),
                 metadata=raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {},
             )
         )
@@ -1960,6 +2022,7 @@ def _summarize_protected_assets_for_integration(
                 selector=asset.selector,
                 coverage_state=asset.coverage_state,
                 matching_scope_id=asset.matching_scope_id,
+                protected_subpaths=asset.protected_subpaths,
                 policy=_effective_scope_policy(
                     integration=integration,
                     scopes_by_id=scopes_by_id,
@@ -2086,7 +2149,7 @@ def _policy_outcome_rules(definition: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _list_policy_summaries(control_plane: ControlPlaneService, *, integration_id: str | None = None) -> list[UIPolicySummary]:
+def _list_policy_summaries(control_plane: ControlPlaneService, *, integration_id: str | None = None, include_assignments: bool = True) -> list[UIPolicySummary]:
     integrations = control_plane.list_integrations()
     if integration_id is not None:
         integrations = [integration for integration in integrations if integration.integration_id == integration_id]
@@ -2120,15 +2183,18 @@ def _list_policy_summaries(control_plane: ControlPlaneService, *, integration_id
         if existing is None:
             existing = UIPolicySummary(
                 policy_id=policy_id,
-                display_name=str(definition.get("policy_id") or scope.display_name or integration.display_name),
+                display_name=str(scope.post_scan_policy.get("display_name")
+                                 or (integration.config.get("policy") or {}).get("display_name")
+                                 or definition.get("policy_id") or scope.display_name or integration.display_name),
                 status="active" if scope.enabled else "disabled",
                 definition=definition,
                 outcome_rules=_policy_outcome_rules(definition),
                 updated_at=scope.updated_at.isoformat(),
             )
             policies[policy_id] = existing
-        existing.assignments.append(assignment)
-        existing.assigned_assets = len(existing.assignments)
+        if include_assignments:
+            existing.assignments.append(assignment)
+        existing.assigned_assets += 1
         if assignment.enabled:
             existing.status = "active"
         if existing.updated_at is None or scope.updated_at.isoformat() > existing.updated_at:
@@ -2365,16 +2431,129 @@ def validate_profile(payload: UIProfileValidationRequest):
         policy = parse_policy_runtime_config(payload.definition)
         selection = ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
     except ValueError as exc:
-        raise HTTPException(422, "Invalid filter or quarantine path. Use one + pattern or - pattern per line; merge files, rule modifiers, and malformed patterns are not supported.") from exc
+        raise HTTPException(422, "Invalid filter or quarantine path. Use bare include patterns such as dsx-connect/*, inline rsync +/− rules, or --include/--exclude/--filter/-f arguments. External rule files, transfer options, and unsupported modifiers are not accepted.") from exc
     return {"status": "success", "always_excluded": list(selection.quarantine)}
+
+
+@router.post("/policies/test-selection")
+def test_profile_selection(
+    payload: UISelectionTestRequest,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    """Read a bounded metadata sample; never save policy or submit scan work."""
+    from shared.protection.filters import relative_path
+    from dsx_connect_v2.control_plane.config_models import parse_policy_runtime_config
+    try:
+        definition = parse_policy_runtime_config(payload.definition).model_dump(mode="json", exclude_none=True)
+        scope = control_plane.get_scope_or_404(payload.scope_id)
+        integration = control_plane.get_integration_or_404(scope.integration_id)
+        draft_scope = scope.model_copy(update={"post_scan_policy": definition})
+        accept, _ = _protection_listing_predicate(draft_scope, integration)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid file-selection rules or quarantine path") from exc
+    instances = control_plane.list_connector_instances(integration_id=scope.integration_id)
+    base_url, connector_name = _connector_asset_endpoint(integration, instances)
+    selection_policy = _connector_selection_policy(draft_scope, integration, instances)
+    cursor = None
+    seen = set()
+    samples = []
+    pages = 0
+    has_more = False
+    warning = None
+    deadline = monotonic() + 8
+    for _ in range(12):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            has_more = True
+            break
+        if cursor in seen:
+            raise HTTPException(502, "Connector pagination did not advance")
+        seen.add(cursor)
+        # Use the same connector-side selection as a real enumeration. Legacy
+        # connectors retain bounded core-side filtering before the sample limit.
+        try:
+            page = _fetch_connector_objects_page(base_url, connector_name,
+                scope=scope.resource_selector, limit=(10-len(samples)) if selection_policy is not None else 100, cursor=cursor,
+                **({"protection_policy": selection_policy} if selection_policy is not None else {}),
+                timeout_seconds=min(5, remaining))
+        except HTTPException:
+            if not samples:
+                raise
+            page = None
+        if not page or page.get("unsupported") or str(page.get("status", "success")).lower() != "success":
+            if samples or monotonic() >= deadline:
+                has_more = True
+                warning = "Preview stopped before enumeration finished; showing the samples collected."
+                break
+            raise HTTPException(502, "Connector could not provide a file sample")
+        pages += 1
+        processed = 0
+        for processed, item in enumerate(page.get("objects") or [], 1):
+            if not isinstance(item, dict) or not item.get("identity"):
+                continue
+            if not accept(item):
+                continue
+            metadata = item.get("metadata") or {}
+            data = {"path": item.get("location")}
+            if metadata.get("issue_key") and metadata.get("filename"):
+                data["protectionPath"] = metadata["issue_key"] + "/" + metadata["filename"]
+            try:
+                path = relative_path(scope.resource_selector, item["identity"], data, platform=integration.platform)
+            except ValueError as exc:
+                raise HTTPException(422, "Connector did not provide a usable scope-relative file path") from exc
+            samples.append({"path": path, "included": True, "size_bytes": item.get("size_in_bytes")})
+            if len(samples) == 10:
+                break
+        cursor = page.get("next_cursor") or page.get("nextCursor")
+        has_more = bool(cursor) or len(page.get("objects") or []) > processed
+        if len(samples) == 10 or not cursor:
+            break
+    return {"scope_id": scope.scope_id, "scope_name": scope.display_name,
+            "samples": samples, "sample_limit": 10, "has_more": has_more, "pages": pages, "warning": warning,
+            "included": len(samples),
+            "filter_execution": "connector" if selection_policy is not None else "control_plane"}
+
+
+@router.get("/policies/{policy_id}/assignments")
+def list_policy_assignments(
+    policy_id: str,
+    query: str = Query(default="", max_length=256),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    integrations = {row.integration_id: row for row in control_plane.list_integrations()}
+    matches = 0
+    page = []
+    needle = query.strip().casefold()
+    for scope in sorted(control_plane.list_scopes(), key=lambda row: row.scope_id):
+        integration = integrations.get(scope.integration_id)
+        if integration is None:
+            continue
+        source = _policy_source(integration, scope)
+        if source is None:
+            continue
+        definition = resolve_policy_runtime_config(integration.config, scope.post_scan_policy).model_dump(mode="json", exclude_none=True)
+        if _policy_identity(integration, scope, definition, source) != policy_id:
+            continue
+        if needle and needle not in " ".join((integration.display_name, scope.display_name, scope.resource_selector)).casefold():
+            continue
+        if offset <= matches < offset + limit:
+            page.append(UIPolicyAssignmentSummary(
+                integration_id=integration.integration_id, integration_display_name=integration.display_name,
+                scope_id=scope.scope_id, scope_display_name=scope.display_name,
+                selector=scope.resource_selector, enabled=scope.enabled, source=source).model_dump())
+        matches += 1
+    return {"assignments": page, "total": matches, "offset": offset, "limit": limit}
 
 
 @router.get("/policies", response_model=UIPoliciesResponse)
 async def list_policies(
     integration_id: str | None = None,
+    include_assignments: bool = True,
     control_plane: ControlPlaneService = Depends(get_control_plane_service),
 ) -> UIPoliciesResponse:
-    return UIPoliciesResponse(policies=_list_policy_summaries(control_plane, integration_id=integration_id))
+    return UIPoliciesResponse(policies=_list_policy_summaries(control_plane, integration_id=integration_id, include_assignments=include_assignments))
 
 
 @router.get("/integrations/{integration_id}/assets", response_model=UIAssetDiscoveryResponse)
@@ -2511,7 +2690,7 @@ def list_protected_assets(
     asset_type: str = Query(default="auto", alias="type"),
     source: str = Query(default="all"),
     coverage_state: str | None = Query(default=None),
-    coverage_states: list[Literal["unprotected", "protected", "disabled", "unknown"]] = Query(default=[]),
+    coverage_states: list[Literal["unprotected", "protected", "partial", "disabled", "unknown"]] = Query(default=[]),
     schedule_statuses: list[Literal["scheduled", "paused", "none"]] = Query(default=[]),
     schedule_status: Literal["scheduled", "paused", "none"] | None = None,
     monitoring: Literal["on", "off"] | None = None,
@@ -2763,6 +2942,72 @@ def get_bulk_protection(operation_id: str, include_outcomes: bool = False, job_s
     return bulk_protection.describe(job_service, operation_id, include_outcomes=include_outcomes)
 
 
+class UIProtectedSubpathRequest(BaseModel):
+    integration_id: str
+    parent_selector: str = Field(min_length=1)
+    subpath: str = Field(min_length=1, max_length=2048)
+    display_name: str = ""
+    mode: Literal["full_scan", "monitor"] = "full_scan"
+    definition: dict[str, Any] = Field(default_factory=dict)
+
+
+def _protected_subpath_selector(parent: str, subpath: str, platform: str) -> str:
+    from urllib.parse import quote, unquote, urlsplit
+    from shared.discovery.filters import normalize_path
+    supported = {"gcs", "google_cloud_storage", "s3", "aws_s3", "azure_blob", "azure_blob_storage", "filesystem", "sharepoint", "onedrive"}
+    if platform not in supported:
+        raise HTTPException(422, "This connector does not support folder/prefix roots")
+    if (subpath.startswith("/") or any(c in subpath for c in "*?[]#\\")
+            or urlsplit(subpath).scheme):
+        raise HTTPException(422, "Enter a literal relative folder/prefix, without wildcards or parent traversal")
+    try:
+        child = normalize_path(subpath.rstrip("/"))
+        normalize_path(unquote(child))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid relative folder/prefix") from exc
+    if not child:
+        raise HTTPException(422, "Enter a nonempty folder/prefix")
+    if platform in {"sharepoint", "onedrive"}:
+        child = quote(child, safe="/")
+    return parent.rstrip("/") + "/" + child
+
+
+@router.post("/assets/protected-subpath", response_model=ProtectedScopeRecord)
+def create_protected_subpath(payload: UIProtectedSubpathRequest,
+                             control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    integration = control_plane.get_integration_or_404(payload.integration_id)
+    selector = _protected_subpath_selector(payload.parent_selector, payload.subpath, integration.platform)
+    if not integration.enabled or not integration.capability_enumerate:
+        raise HTTPException(409, "An enabled connector with enumeration support is required")
+    if payload.mode == "monitor" and not integration.capability_monitor:
+        raise HTTPException(409, "This connector does not support monitoring")
+    # Check overlaps before contacting a provider. Creation repeats the invariant
+    # check under the control plane's normal mutation path.
+    from dsx_connect_v2.control_plane.service import selectors_overlap, normalize_selector
+    for scope in control_plane.list_scopes():
+        if scope.integration_id == integration.integration_id and scope.scope_type == "path" and selectors_overlap("path", scope.normalized_selector, normalize_selector("path", selector)):
+            raise HTTPException(409, f"This subpath overlaps existing asset '{scope.display_name}'. Review that protection first; no protection was changed.")
+    from dsx_connect_v2.control_plane.config_models import parse_policy_runtime_config
+    try:
+        policy = parse_policy_runtime_config(payload.definition)
+        from shared.protection.filters import ProtectionFilter
+        ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid protection profile") from exc
+    instances = control_plane.list_connector_instances(integration_id=integration.integration_id)
+    base_url, connector_name = _connector_asset_endpoint(integration, instances)
+    # Metadata only: confirm this connector can serve the selector. An empty
+    # object-store prefix is valid and need not contain a folder marker.
+    page = _fetch_connector_objects_page(base_url=base_url, connector_name=connector_name,
+                                         scope=selector, limit=1, cursor=None, timeout_seconds=5)
+    if page is None or page.get("unsupported"):
+        raise HTTPException(409, "Connector could not verify this folder/prefix")
+    return control_plane.create_scope(ProtectedScopeCreate(
+        integration_id=integration.integration_id, scope_type="path", resource_selector=selector,
+        display_name=payload.display_name.strip() or selector, mode=payload.mode,
+        enabled=True, post_scan_policy=payload.definition))
+
+
 @router.post("/assets/protected", response_model=ProtectedScopeRecord)
 async def create_protected_asset_scope(
     payload: UIProtectedScopeCreateRequest,
@@ -2825,12 +3070,13 @@ def preview_scope_scan(
 ) -> dict[str, Any]:
     scope = control_plane.get_scope_or_404(scope_id)
     integration = control_plane.get_integration_or_404(scope.integration_id)
-    base_url, connector_name = _connector_asset_endpoint(
-        integration, control_plane.list_connector_instances(integration_id=scope.integration_id),
-    )
+    instances = control_plane.list_connector_instances(integration_id=scope.integration_id)
+    base_url, connector_name = _connector_asset_endpoint(integration, instances)
+    selection_policy = _connector_selection_policy(scope, integration, instances)
     try:
         page = _fetch_connector_objects_page(
             base_url, connector_name, scope=scope.resource_selector, limit=1000, cursor=None,
+            **({"protection_policy": selection_policy} if selection_policy is not None else {}),
         )
     except HTTPException:
         page = None
@@ -2955,10 +3201,9 @@ async def submit_scope_scan(
         if not scope.enabled:
             raise HTTPException(409, "Scope protection is disabled")
         integration = control_plane.get_integration_or_404(scope.integration_id)
-        base_url, connector_name = _connector_asset_endpoint(
-            integration,
-            control_plane.list_connector_instances(integration_id=scope.integration_id),
-        )
+        instances = control_plane.list_connector_instances(integration_id=scope.integration_id)
+        base_url, connector_name = _connector_asset_endpoint(integration, instances)
+        selection_policy = _connector_selection_policy(scope, integration, instances)
         listing_scope = scope.resource_selector
         if request.issue_keys:
             if integration.platform.lower() != "jira":
@@ -2972,6 +3217,7 @@ async def submit_scope_scan(
             max_items=request.limit,
             **({"on_page": on_page, "should_stop": should_stop} if on_page is not None else {}),
             accept=accept,
+            **({"protection_policy": selection_policy} if selection_policy is not None else {}),
         )
         if selection.has_rules and not listing_supported:
             raise HTTPException(409, "Protection filters require connector object listing with relative file paths.")
@@ -3032,6 +3278,7 @@ async def submit_scope_scan(
                     "scopeSelector": scope.resource_selector,
                     "startRequestId": request.client_request_id,
                     "enumerationMode": enumeration_mode,
+                    "filterExecution": "connector" if selection_policy is not None else "control_plane",
                     "itemCount": len(items),
                     "enumerationLimit": request.limit,
                     "enumerationPages": listing_pages if listing_supported else 0,

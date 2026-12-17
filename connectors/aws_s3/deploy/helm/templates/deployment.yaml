@@ -12,6 +12,10 @@ metadata:
     {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  {{- if .Values.dataVolume.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "aws-s3-connector.name" . }}
@@ -22,6 +26,10 @@ spec:
         app.kubernetes.io/name: {{ include "aws-s3-connector.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- if .Values.dataVolume.persistence.enabled }}
+      securityContext:
+        fsGroup: 1000
+      {{- end }}
       {{- if or .Values.tls.enabled .Values.dataVolume.enabled }}
       volumes:
         {{- if .Values.tls.enabled }}
@@ -31,7 +39,12 @@ spec:
         {{- end }}
         {{- if .Values.dataVolume.enabled }}
         - name: data-dir
+          {{- if .Values.dataVolume.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "aws-s3-connector.fullname" . }}-data
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- end }}
       {{- end }}
       {{- $auth := default (dict) .Values.auth_dsxconnect }}
@@ -39,6 +52,8 @@ spec:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
           {{- $workers := (default 1 .Values.workers) }}
           command:
             - "python"

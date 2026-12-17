@@ -198,7 +198,8 @@ def test_ng_registration_payload_uses_runtime_identity_and_capabilities() -> Non
     assert payload["capabilities"]["discover"] is True
     assert payload["capabilities"]["read"] is True
     assert payload["capabilities"]["write"] is False
-    assert payload["labels"] == {"namespace": "dsx-connect"}
+    assert payload["labels"]["namespace"] == "dsx-connect"
+    assert payload["labels"]["selection"]["format"] == "rsync-filter-v3"
 
 
 def test_ng_registration_payload_honors_explicit_capabilities() -> None:

@@ -560,6 +560,8 @@ def _dsxa_client_key() -> tuple[Any, ...]:
         settings.scanner.timeout_seconds,
         settings.scanner.verify_tls,
         settings.scanner.protected_entity,
+        settings.scanner.http_max_connections,
+        settings.scanner.http_max_keepalive_connections,
     )
 
 
@@ -575,6 +577,8 @@ def get_dsxa_client():
         timeout=key[2],
         verify_tls=key[3],
         default_protected_entity=key[4],
+        max_connections=key[5],
+        max_keepalive_connections=key[6],
     )
     _DSXA_CLIENT_KEY = key
     return _DSXA_CLIENT
@@ -589,6 +593,8 @@ def new_dsxa_client():
         timeout=key[2],
         verify_tls=key[3],
         default_protected_entity=key[4],
+        max_connections=key[5],
+        max_keepalive_connections=key[6],
     )
 
 

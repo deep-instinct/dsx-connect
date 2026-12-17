@@ -62,6 +62,7 @@ api:
   host: "0.0.0.0"
   # Number of Uvicorn worker processes inside each API pod.
   workers: 1
+  resources: {}
 
 env:
   # Free-form environment label shown in logs and diagnostics.
@@ -89,6 +90,7 @@ env:
 envSecretRefs: []
 
 postgresql:
+  resources: {}
   # Embedded PostgreSQL is convenient for lab and local validation.
   # For production, use an externally managed PostgreSQL service and keep this disabled.
   enabled: false
@@ -122,6 +124,7 @@ postgresql:
     size: 8Gi
 
 rabbitmq:
+  resources: {}
   # Embedded RabbitMQ is convenient for lab and local validation.
   # For production, use an externally managed RabbitMQ service and keep this disabled.
   enabled: false

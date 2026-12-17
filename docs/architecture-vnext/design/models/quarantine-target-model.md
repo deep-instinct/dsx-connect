@@ -128,3 +128,9 @@ Current `dsx_connect_v2` policy config should default quarantine to:
 - `suffix_length = 10`
 
 This provides a safe deterministic default while leaving room for connector-specific implementation later.
+
+## TODO: central quarantine and containment modes
+
+Track implementation work in [Quarantine TODOs](../../../dsx-connect-2/operations/quarantine-todos.md).
+The current asset-relative folder implementation does not implement cross-repository
+moves or byte/header modification.

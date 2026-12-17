@@ -1,9 +1,7 @@
-import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from starlette.concurrency import run_in_threadpool
 
 from dsx_connect_v2.api.job_bus_dependencies import get_job_bus
 from dsx_connect_v2.api.job_service_dependencies import get_job_service
@@ -188,7 +186,7 @@ async def submit_job(
     payload: JobSubmitRequest,
     service: JobService = Depends(get_job_service),
 ) -> JobRecord:
-    return await run_in_threadpool(lambda: asyncio.run(service.submit_job(payload)))
+    return await service.submit_job(payload)
 
 
 @router.post("/jobs/batch", response_model=BatchJobRecord)
@@ -196,7 +194,7 @@ async def submit_batch_job(
     payload: BatchJobSubmitRequest,
     service: JobService = Depends(get_job_service),
 ) -> BatchJobRecord:
-    return await run_in_threadpool(lambda: asyncio.run(service.submit_batch_job(payload)))
+    return await service.submit_batch_job(payload)
 
 
 @router.get("/jobs/{job_id}", response_model=JobRecord)

@@ -83,6 +83,14 @@ class PolicyDeliveryTargetsConfig(BaseModel):
 
 
 class QuarantineTargetConfig(BaseModel):
+    @field_validator("path", "prefix", "target_path")
+    @classmethod
+    def validate_relative_quarantine_path(cls, value):
+        if value is not None:
+            from shared.protection.quarantine import quarantine_relative_path
+            quarantine_relative_path(value)
+        return value
+
     path: str | None = None
     prefix: str | None = None
     target_path: str | None = None
@@ -105,8 +113,8 @@ class PolicyRuntimeConfig(BaseModel):
     @field_validator("protection_filter")
     @classmethod
     def validate_protection_filter(cls, value):
-        from shared.discovery.filters import DiscoveryFilter
-        DiscoveryFilter(value or "")
+        from shared.connector_filters import ConnectorFilter
+        ConnectorFilter(value or "")
         return value
 
     policy_id: str | None = None

@@ -107,7 +107,9 @@ theme:
 #      - GitHub: https://github.com/deep-instinct/dsx-connect
 
 nav:
-  - Home: index.md
+  - Home:
+      - Overview: index.md
+      - From File Analysis to File Protection: dsxa-and-dsx-connect.md
 
   - Getting Started: dsx-connect-2/deployment/kubernetes-quickstart.md
 
@@ -160,6 +162,7 @@ nav:
       - Quarantine and Remediation: operations/quarantine-and-remediation.md
       - Benchmarking:
           - Running Benchmarks: dsx-connect-2/operations/benchmarking.md
+          - GKE Scan Worker Tuning: dsx-connect-2/operations/gke-scan-only-tuning-2026-12-17.md
           - Benchmark Results Deck: dsx-connect-2/operations/dsx-connect-2-benchmark-results-deck.md
 
   - Reference:
@@ -299,6 +302,7 @@ extra_javascript:
   - assets/termynal.js
   - assets/vars.js
 extra_css:
+  - assets/dsx-presentation.css
   - assets/docker-header.css
   - assets/termynal.css
   - assets/vars.css

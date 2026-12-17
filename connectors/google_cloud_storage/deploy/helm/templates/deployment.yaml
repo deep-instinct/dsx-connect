@@ -12,6 +12,10 @@ metadata:
     {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  {{- if .Values.dataVolume.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "google-cloud-storage-connector.name" . }}
@@ -22,6 +26,10 @@ spec:
         app.kubernetes.io/name: {{ include "google-cloud-storage-connector.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- if .Values.dataVolume.persistence.enabled }}
+      securityContext:
+        fsGroup: 1000
+      {{- end }}
       serviceAccountName: {{ include "google-cloud-storage-connector.serviceAccountName" . | quote }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
       {{- if or .Values.tls.enabled .Values.gcp.credentialsSecretName .Values.dataVolume.enabled }}
@@ -38,13 +46,22 @@ spec:
         {{- end }}
         {{- if .Values.dataVolume.enabled }}
         - name: data-dir
+          {{- if .Values.dataVolume.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "google-cloud-storage-connector.fullname" . }}-data
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- end }}
       {{- end }}
       containers:
         - name: {{ include "google-cloud-storage-connector.name" . }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- $workers := (default 1 .Values.workers) }}
           command:
             - "python"

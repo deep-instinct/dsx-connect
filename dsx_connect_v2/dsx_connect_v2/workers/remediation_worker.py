@@ -65,7 +65,7 @@ async def stub_remediation_executor(request: RemediationRequested) -> Remediatio
     plan = request.remediation_plan.remediation_plan
     connector_action = request.as_connector_action_request()
     action = str(plan.get("action") or "noop")
-    target_path = plan.get("targetPath") or plan.get("target_path")
+    target_path = connector_action.item_action_move_metainfo or plan.get("targetPath") or plan.get("target_path")
     if target_path is None and action == "quarantine":
         target_path = f"/quarantine/{request.job_item_id}"
     details = {
@@ -102,6 +102,10 @@ def build_remediation_executor(service: JobService) -> RemediationExecutor:
         except TerminalScanError:
             raise
         except Exception:
+            if request.scope_id and request.remediation_plan.remediation_plan.get("action") == "quarantine":
+                # A missing/invalid asset root or failed connector move must
+                # never be reported as a successful stub quarantine.
+                raise
             # Best-effort phase: keep local stub path available when connector action transport/config is absent.
             return await stub_remediation_executor(request)
 

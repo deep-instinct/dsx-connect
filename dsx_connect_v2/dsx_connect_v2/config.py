@@ -78,6 +78,8 @@ class ScannerSettings(BaseSettings):
     transport: ScannerTransport = "binary_stream"
     by_path_poll_interval_seconds: float = 0.05
     by_path_poll_timeout_seconds: float = 900.0
+    http_max_connections: int = Field(default=100, ge=1)
+    http_max_keepalive_connections: int = Field(default=20, ge=0)
 
 
 class ReaderSettings(BaseSettings):

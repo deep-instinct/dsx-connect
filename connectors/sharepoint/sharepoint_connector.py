@@ -310,7 +310,7 @@ async def startup_event(base: ConnectorInstanceModel) -> ConnectorInstanceModel:
 
     if config.sp_inventory_mode == "tenant":
         global _tenant_monitor_task
-        config.capabilities = {**config.capabilities, "remediate": False, "monitor": bool(config.monitor), "events": bool(config.monitor)}
+        config.capabilities = {**config.capabilities, "remediate": bool(config.sp_remediation_enabled), "move": bool(config.sp_remediation_enabled), "movetag": bool(config.sp_remediation_enabled), "delete": False, "tag": False, "monitor": bool(config.monitor), "events": bool(config.monitor)}
         base.asset_display_name = config.sp_hostname
         base.meta_info = "SharePoint site/library discovery; protection is selected in the console"
         if config.monitor:
@@ -318,7 +318,8 @@ async def startup_event(base: ConnectorInstanceModel) -> ConnectorInstanceModel:
             from shared.graph.drive_inventory import inventory_error
             monitor = SharePointScopeMonitor(lambda: sp_client, connector.enabled_monitor_scopes,
                                              connector.scan_file_request_batch,
-                                             os.getenv("DSXCONNECTOR_DATA_DIR", "data"))
+                                             os.getenv("DSXCONNECTOR_DATA_DIR", "data"),
+                                             restriction=config.protection_restriction)
 
             async def poll_scopes():
                 while True:
@@ -878,9 +879,24 @@ async def item_action_handler(scan_event_queue_info: ScanRequestModel) -> ItemAc
             or an error if the action is not implemented.
     """
     if config.sp_inventory_mode == "tenant":
-        return ItemActionStatusResponse(status=StatusResponseEnum.NOTHING,
-                                       item_action=ItemActionEnum.NOT_IMPLEMENTED,
-                                       message="Tenant discovery currently supports detect-only scanning.")
+        if not config.sp_remediation_enabled:
+            return ItemActionStatusResponse(status=StatusResponseEnum.ERROR, item_action=ItemActionEnum.NOT_IMPLEMENTED,
+                                           message="SharePoint remediation is disabled.")
+        action, target, filename = _resolve_requested_item_action(scan_event_queue_info)
+        if action not in (ItemActionEnum.MOVE, ItemActionEnum.MOVE_TAG):
+            return ItemActionStatusResponse(status=StatusResponseEnum.ERROR, item_action=action,
+                                           message="Tenant SharePoint remediation supports quarantine moves only.")
+        try:
+            from shared.graph.remediation import move_protected_item
+            details = (scan_event_queue_info.requested_action.details or {}) if scan_event_queue_info.requested_action else {}
+            await move_protected_item(sp_client, config.sp_tenant_id, scan_event_queue_info.location,
+                                      details.get("protected_asset_root") or "", target or "", filename)
+            return ItemActionStatusResponse(status=StatusResponseEnum.SUCCESS, item_action=action,
+                                           message="File quarantined. SharePoint tagging is not supported.")
+        except Exception as exc:
+            dsx_logging.warning("SharePoint quarantine failed: %s", type(exc).__name__)
+            return ItemActionStatusResponse(status=StatusResponseEnum.ERROR, item_action=action,
+                                           message="SharePoint quarantine failed: " + type(exc).__name__)
     requested_action, target_path, target_filename = _resolve_requested_item_action(scan_event_queue_info)
     dsx_logging.debug(f"SharePoint item_action_handler action={requested_action} target={scan_event_queue_info.location}")
     # DELETE
@@ -1111,10 +1127,11 @@ async def asset_discovery_handler(
 
 
 @connector.object_listing
-async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str | None = None):
+async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str | None = None, *, protection_policy: dict | None = None):
     from shared.graph.drive_inventory import list_drive_objects
 
-    return await list_drive_objects(sp_client, scope, limit, cursor)
+    return await list_drive_objects(sp_client, scope, limit, cursor, protection_policy=protection_policy,
+                                    restriction=config.protection_restriction)
 
 
 if __name__ == "__main__":

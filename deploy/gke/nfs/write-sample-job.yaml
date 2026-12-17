@@ -1,0 +1,40 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: nfs-write-sample
+  namespace: dsx-connect-bench
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+      - name: writer
+        image: gcr.io/se-project-388112/filesystem-connector:lab-20261217-nfs2
+        command: [python, -c]
+        args:
+        - |
+          from pathlib import Path
+          p = Path('/share/staging/nfs-client-test.txt')
+          p.write_text('Harmless sample written from an independent NFS client.\n')
+          print(p.read_text())
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 1Gi
+          limits:
+            cpu: '1'
+            memory: 256Mi
+            ephemeral-storage: 1Gi
+        volumeMounts:
+        - name: share
+          mountPath: /share
+      volumes:
+      - name: share
+        persistentVolumeClaim:
+          claimName: dsx-nfs-lab

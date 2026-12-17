@@ -53,8 +53,8 @@ def test_filtered_connector_without_relative_paths_fails_instead_of_scanning():
 
 def test_profile_validation_endpoint_rejects_invalid_syntax():
     client = TestClient(create_app())
-    assert client.post('/api/v1/ui/policies/validate',json={'definition':{'protection_filter':'merge /tmp/rules'}}).status_code == 422
-    response = client.post('/api/v1/ui/policies/validate',json={'definition':{'protection_filter':'+ /***'}})
+    assert client.post('/api/v1/ui/policies/validate',json={'definition':{'protection_filter':'--filter merge /tmp/rules'}}).status_code == 422
+    response = client.post('/api/v1/ui/policies/validate',json={'definition':{'protection_filter':'+ **'}})
     assert response.status_code == 200
     assert response.json()['always_excluded'] == ['di-quarantine']
 
@@ -69,7 +69,7 @@ def test_enumeration_skips_excluded_pages_before_applying_limit(monkeypatch):
         limits.append(kwargs['limit'])
         return pages.pop(0)
     monkeypatch.setattr(ui,'_fetch_connector_objects_page',fetch)
-    scope = SimpleNamespace(resource_selector='bucket',post_scan_policy={'protection_filter':'+ *.pdf\n- *'})
+    scope = SimpleNamespace(resource_selector='bucket',post_scan_policy={'protection_filter':'+ */\n+ *.pdf\n- *'})
     integration = SimpleNamespace(config={},platform='gcs')
     accept,_ = ui._protection_listing_predicate(scope,integration)
     objects,supported,count = ui._fetch_connector_object_listing('http://connector','connector',scope='bucket',max_items=1,accept=accept)
@@ -112,5 +112,52 @@ def test_profile_with_invalid_filter_is_rejected_on_scope_creation():
     service,_ = setup_service()
     with pytest.raises(HTTPException) as caught:
         service.control_plane.create_scope(ProtectedScopeCreate(integration_id='gcs',scope_type='path',resource_selector='invalid',
-            display_name='invalid',mode='full_scan',post_scan_policy={'protection_filter':'- a**b'}))
+            display_name='invalid',mode='full_scan',post_scan_policy={'protection_filter':'--unknown value'}))
     assert caught.value.status_code == 400 or caught.value.status_code == 422
+
+
+def test_filtered_enumeration_uses_post_and_requires_acknowledgement(monkeypatch):
+    import io, json
+    from dsx_connect_v2.api.routes import ui
+    from fastapi import HTTPException
+    requests = []
+    response = {'scope': 'bucket', 'selection_applied': True, 'objects': []}
+    def open_request(request, **kwargs):
+        requests.append(request)
+        return io.BytesIO(json.dumps(response).encode())
+    monkeypatch.setattr(ui.urllib_request, 'urlopen', open_request)
+    policy = {'protection_filter': '+ */\n+ *.pdf\n- *'}
+    page = ui._fetch_connector_objects_page('http://connector', 'connector',
+        scope='bucket', limit=5, cursor='next', protection_policy=policy)
+    assert page['selection_applied']
+    request = requests[0]
+    assert request.method == 'POST' and request.full_url.endswith('/objects/query')
+    assert json.loads(request.data) == {'scope': 'bucket', 'limit': 5, 'cursor': 'next', 'protection_policy': policy}
+    response.pop('selection_applied')
+    with pytest.raises(HTTPException, match='connector_did_not_apply_selection'):
+        ui._fetch_connector_objects_page('http://connector', 'connector',
+            scope='bucket', limit=5, cursor=None, protection_policy=policy)
+
+
+def test_pushdown_requires_support_from_every_live_replica():
+    from datetime import timedelta
+    from types import SimpleNamespace
+    from dsx_connect_v2.api.routes import ui
+    scope = SimpleNamespace(post_scan_policy={'protection_filter': ''})
+    integration = SimpleNamespace(config={'policy': {'protection_filter': '- *.txt'}})
+    def instance(support, seconds=60):
+        return SimpleNamespace(expires_at=ui.utcnow() + timedelta(seconds=seconds),
+                               capabilities={'enumeration_filter': support}, labels={'selection':{'format':'rsync-filter-v3'}})
+    assert ui._connector_selection_policy(scope, integration, []) is None
+    assert ui._connector_selection_policy(scope, integration, [instance(True), instance(False)]) is None
+    assert ui._connector_selection_policy(scope, integration, [instance(True), instance(False, -60)])['protection_filter'] == ''
+
+
+@pytest.mark.parametrize('page', [None, {'unsupported': True}, {'status': 'error'}])
+def test_filtered_enumeration_failure_never_becomes_unfiltered_fallback(monkeypatch, page):
+    from dsx_connect_v2.api.routes import ui
+    from fastapi import HTTPException
+    monkeypatch.setattr(ui, '_fetch_connector_objects_page', lambda *a, **kw: page)
+    with pytest.raises(HTTPException):
+        ui._fetch_connector_object_listing('http://connector', 'connector', scope='root',
+            max_items=10, protection_policy={})

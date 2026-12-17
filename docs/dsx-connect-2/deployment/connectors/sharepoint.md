@@ -102,6 +102,18 @@ The first delta checkpoint establishes a baseline without scanning historical fi
 
 Tenant remediation is disabled. The default `configured` inventory mode retains the older single-library configuration using `SP_SITE_PATH`, optional `SP_DRIVE_NAME`, and asset/filter settings; it does not provide tenant discovery. OneDrive currently retains its configured-user-drive boundary.
 
+## Protection profile filters
+
+Follow the [filter reference](../../../reference/filters.md) for syntax, wildcard meanings, and complete examples. Protection Profiles accept bare include selections such as `dsx-connect/*` for direct files and `dsx-connect/**` for recursive selection, as well as explicit rsync rule lists. Test and monitoring use the same matcher. `DSXCONNECTOR_FILTER` remains an independent deployment restriction.
+
+File-selection rules belong to the assigned Protection Profile and are relative to the protected library or folder. The same profile can be reused across assets. Assignments currently copy the profile configuration: reapply an edited profile to update existing assets. Explicit profile rules override integration defaults; an empty rule string selects all otherwise eligible files.
+
+The coordinated filtering release adds connector-side enumeration and monitor filtering using the shared rsync matcher. An optional `DSXCONNECTOR_PROTECTION_RESTRICTION` adds a separate, non-overridable deployment restriction; leave it empty unless an administrator needs that boundary. It is independent of discovery rules and the existing legacy `DSXCONNECTOR_FILTER`. Connector registration reports restrictions read-only under **Assets → Connectors → Protection filtering**, so operators can see what already limits selection.
+
+For `Global SE / Documents`, the first label is the SharePoint site and the second is its document library (Graph drive). A library-root scope matches `dsx-connect/file.pdf` as that relative path; a scope rooted at the `dsx-connect` folder matches `file.pdf`.
+
+See [Protection profile filters](../../operations/protection-filters.md#connector-filtering-contract) for protocol, pagination, compatibility, release availability, and rollout requirements. Older images continue to use control-plane filtering and do not gain connector-side selection from configuration alone.
+
 ## Configuration reference
 
 Start with [General connector configuration](general.md) for the shared v2 settings and identity rules. The values below are specific to this provider.
@@ -113,6 +125,7 @@ Start with [General connector configuration](general.md) for the shared v2 setti
 | `DSXCONNECTOR_SP_DISCOVERY_SITES` | JSON array of full site URLs or Graph IDs; required bootstrap for selected-site grants. |
 | `DSXCONNECTOR_SP_DISCOVERY_INCLUDE_FOLDERS` | `false` selects library-root inventory; folder discovery is optional. |
 | `DSXCONNECTOR_MONITOR` | Starts the protected-scope delta polling loop when `true`; scopes must also be enabled and in monitor mode. |
+| `DSXCONNECTOR_PROTECTION_RESTRICTION` | Optional additional rsync-style protection restriction in images implementing the filtering contract; paths are relative to each protected scope. |
 | `DSXCONNECTOR_SP_MONITOR_INTERVAL_SECONDS` | Polling interval; default 30 seconds. |
 | `dataVolume.existingClaim` | Existing PVC retaining `/app/data`; review storage class/access mode. |
 

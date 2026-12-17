@@ -717,12 +717,21 @@ class JobService:
         job_item: JobItemRecord,
         payload: RemediationRequest,
     ) -> MessageEnvelope:
+        asset_root = asset_platform = None
+        if self.control_plane is not None and job.scope_id:
+            scope = self.control_plane.get_scope_or_404(job.scope_id)
+            if scope.integration_id != job.integration_id:
+                raise ValueError("remediation_scope_integration_mismatch")
+            asset_root = scope.resource_selector
+            asset_platform = self.control_plane.get_integration_or_404(scope.integration_id).platform
         message = RemediationRequested(
             job_id=job.job_id,
             job_item_id=job_item.job_item_id,
             integration_id=job.integration_id,
             scope_id=job.scope_id,
             object_identity=job_item.object_identity,
+            protected_asset_root=asset_root,
+            protected_asset_platform=asset_platform,
             content_source=job_item.content_source,
             scan_result=job_item.scan_stage.result or {},
             remediation_plan=payload.remediation_plan,

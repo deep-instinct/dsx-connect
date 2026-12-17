@@ -22,6 +22,70 @@ The goal is sustained, predictable throughput without saturating:
 * CPU or memory
 * Operational budget
 
+## DSX-Connect 2 throughput controls and defaults
+
+These controls apply at different stages. Start with the documented defaults;
+change them when a representative baseline shows a bottleneck. Operators should
+not need to tune every deployment, but one concurrency setting cannot describe
+both a small shared scanner and a dedicated high-volume scanner.
+
+| Control | Meaning | Code default |
+| --- | --- | --- |
+| Scan worker `--prefetch-count` | RabbitMQ messages a worker can hold without acknowledging them; this is a message budget, not always a count of files or simultaneous scans. | `1` |
+| `--scan-batch-window-size` | Groups eligible coarse scan-only messages for the batch coordinator. At `1`, the coordinator is disabled. | `1` |
+| `--scan-batch-window-wait-seconds` | Maximum wait before processing a partially filled window. | `0.05` seconds |
+| `--scan-batch-concurrency` | Concurrent read/scan coroutines inside the scan-only coordinator. It does not bound every other scan path. | `0`, meaning use prefetch |
+| `--scan-batch-trust-items` | Avoids certain per-item database reads by trusting claimed scan-only message payloads. It does not skip scanning. | Enabled; relevant only when the coordinator is used |
+| `--scan-batch-ack-mode` | When coordinated messages are acknowledged; changes recovery and redelivery behavior. | `completed` |
+| Filesystem `DSXCONNECTOR_FULL_SCAN_ENQUEUE_CONCURRENCY` | Concurrent single-item scan-submission requests from the connector's full-scan handler, when batch enqueue is off. It feeds the queue rather than controlling DSXA scan concurrency. | `8` |
+
+Filesystem enqueue concurrency does not control a console scan's API enumeration
+and batch-job submission path. Increasing it will not accelerate a scan that does
+not use the connector's single-item full-scan enqueue path.
+
+The GKE evaluation values explicitly set one scan replica, prefetch `1`, and
+batch concurrency `1`; the batch window is left at its default of `1`. Those are
+conservative deployment overrides, not a measured throughput optimum. The
+filesystem enqueue default is already `8`, not `1`.
+
+For an initial **scan-only throughput experiment**, prefetch `16`, window `16`,
+and concurrency `8` are a candidate configuration, not a validated default.
+Keep acknowledgment mode `completed` and existing recovery behavior unchanged.
+The batch coordinator applies only to eligible coarse scan-only requests; do not
+extrapolate its results to remediation, DIANNA, delivery, or strict item-recovery
+workflows. Use `--no-scan-batch-trust-items` when evaluating strict per-item
+recovery/cancellation fidelity; strict item recovery takes a separate path.
+
+Establish the conservative baseline, then compare concurrency `2`, `4`, and `8`
+on the same corpus and scanner allocation. Record sustained backlog files/s,
+file-size mix, DSXA response latency, CPU/memory, queue depth, errors and retries.
+Include large files and archives before promoting a setting to a product default.
+Treat acknowledgment and recovery changes as separate experiments. Publish a
+validated configuration with its resource budget and workload limits; retain
+advanced overrides for deployments outside those limits.
+
+Helm replaces the worker `args` list rather than merging individual flags. Keep
+all required flags when applying an overlay. See [resource recommendations](../dsx-connect-2/deployment/resource-recommendations.md)
+for the conservative evaluation overlay and [connector batch benchmarks](connector-batch-benchmark-summary.md)
+for results tied to specific hardware and scan-only workloads.
+
+## Relay wakeup latency
+
+The PostgreSQL relay enables `LISTEN/NOTIFY` automatically; there is no separate
+enable flag. Outbox writers call `pg_notify` in their transaction and the relay
+uses a persistent listener connection to wake promptly after commit. The default
+five-second poll interval is the maximum wait for a fallback sweep, not a delay
+imposed on every job. When a flush finds work, the relay immediately attempts
+another flush rather than sleeping between batches.
+
+Check the relay startup log for `outbox_wakeup: postgres_notify` and
+`outbox_wakeup_ready: true`. Non-PostgreSQL repositories use polling. PostgreSQL
+LISTEN requires a persistent session; transaction-pooling proxies can be
+incompatible. The current listener has no automatic reconnect loop: monitor
+listener failures and restart the worker after a connection failure. Keep the
+timed sweep even with notifications because notifications are wakeup hints, not
+the durable queue; pending work remains in the transactional outbox.
+
 ## Full Scan Operational Model
 
 Full scans establish baseline coverage across a repository at a point in operational time.

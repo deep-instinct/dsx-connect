@@ -3,24 +3,24 @@ from shared.protection.filters import ProtectionFilter, relative_path
 
 
 def test_profile_rules_and_quarantine_always_excluded():
-    f = ProtectionFilter({'protection_filter':'+ /***\n- *.tmp',
+    f = ProtectionFilter({'protection_filter':'+ **\n- *.tmp',
                           'malicious_verdict':{'quarantine_target':{'path':'hold'}}})
-    assert f.allows('folder/ok.tmp')  # Ordinary rules remain first-match wins.
+    assert f.allows('folder/ok.tmp')  # First matching rule wins, as in rsync.
     assert not f.allows('hold/a.pdf')
-    assert not f.allows('parent/hold/a.pdf')
+    assert f.allows('parent/hold/a.pdf')  # Different folder, not root quarantine.
     assert f.allows('hold-report.pdf')
     assert f.allows('holding/a.pdf')
 
 
 def test_default_and_multiple_quarantine_targets_are_literal_folders():
     assert not ProtectionFilter().allows('di-quarantine/a.txt')
-    f = ProtectionFilter({'protection_filter':'+ /***',
+    f = ProtectionFilter({'protection_filter':'+ **',
         'non_compliance':{'quarantine_target':{'path':'quarantine[1]'}},
         'not_scanned':{'quarantine_target':{'path':'other/hold'}}})
     assert not f.allows('quarantine[1]/x')
     assert not f.allows('other/hold/x')
     assert f.allows('quarantine1/x')
-    assert not f.allows('x',repository_path='bucket/other/hold/x')
+    assert f.allows('x',repository_path='bucket/other/hold/x')  # Matching path is asset-relative.
 
 
 def test_rsync_relative_file_selection():
@@ -46,3 +46,14 @@ def test_provider_relative_paths(scope,identity,payload,platform,expected):
 def test_opaque_graph_handle_is_not_treated_as_a_file_path():
     with pytest.raises(ValueError,match='unavailable'):
         relative_path('sharepoint://tenant/drive/','spitem://tenant/drive/id',{},platform='sharepoint')
+
+
+def test_profile_overrides_default_but_not_deployment_restriction():
+    from shared.protection.filters import resolve_selection_policy, EffectiveSelection
+    default = {'policy': {'protection_filter': '- *.txt'}}
+    inherited = EffectiveSelection(resolve_selection_policy(default, {}))
+    overridden = EffectiveSelection(resolve_selection_policy(default, {'protection_filter': ''}), '- private/***')
+    assert not inherited.allows('report.txt')
+    assert overridden.allows('report.txt')
+    assert not overridden.allows('private/report.txt')
+    assert not overridden.allows('di-quarantine/report.txt')

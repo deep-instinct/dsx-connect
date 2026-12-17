@@ -1,0 +1,32 @@
+{
+    admin off
+    auto_https disable_redirects
+    servers {
+        protocols h1 h2
+    }
+}
+
+http://dsx-connect.136.23.74.73.nip.io {
+    respond "Not found." 404
+}
+
+https://dsx-connect.136.23.74.73.nip.io {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            disable_tlsalpn_challenge
+        }
+    }
+    @office remote_ip 35.146.207.39/32
+    handle @office {
+        reverse_proxy dsx-connect-api:8091
+    }
+    handle {
+        respond "Forbidden" 403
+    }
+}
+
+http://:8080 {
+    respond /healthz "ok" 200
+    respond 404
+}

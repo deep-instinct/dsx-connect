@@ -36,7 +36,10 @@ def prepare(service, jobs, targets, *, action, policy, replace_existing):
         exact = next((s for s in scopes if s.scope_type == "path" and s.normalized_selector == normalized), None)
         overlapping = [s for s in scopes if s.scope_type == "path" and selectors_overlap("path", s.normalized_selector, normalized)]
         kind, reason = "skip", None
-        if overlapping and not exact:
+        integration = service.get_integration_or_404(integration_id)
+        if action in {"scan", "apply"} and (not integration.enabled or not integration.capability_read or not integration.capability_enumerate):
+            reason = "Connector must be enabled and support reading and enumeration"
+        elif overlapping and not exact:
             reason = "Overlapping scope: manage that scope separately"
         elif action == "scan":
             if not exact or not exact.enabled:
@@ -109,6 +112,9 @@ def execute(service, jobs, operation_id, scan_scope=None):
                 if target["kind"] == "skip":
                     jobs.repo.update_job_item_state(item.job_item_id, state="cancelled", error={"message": target["reason"]}, completed_at=utcnow())
                     continue
+                integration = service.get_integration_or_404(target["integration_id"])
+                if job.payload["action"] in {"scan", "apply"} and (not integration.enabled or not integration.capability_read or not integration.capability_enumerate):
+                    raise HTTPException(409, "Connector capabilities changed after review; refresh and review again")
                 current = service.get_scope_or_404(target["scope_id"]) if target["scope_id"] else None
                 if current and current.updated_at.isoformat() != target["scope_updated_at"]:
                     raise HTTPException(409, "Scope changed after review; refresh and review again")

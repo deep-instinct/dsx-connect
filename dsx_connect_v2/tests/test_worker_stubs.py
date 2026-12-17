@@ -1193,7 +1193,7 @@ def test_build_legacy_connector_action_payload_uses_connector_action_override() 
     assert payload["item_action"] == "movetag"
     assert payload["item_action_move_metainfo"] == "tenant-quarantine"
     assert payload["connector"]["item_action"] == "movetag"
-    assert payload["tags"] == {"Verdict": "Malicious"}
+    assert payload["tags"] == {"dsxa_verdict": "Malicious"}
     assert payload["requested_action"]["type"] == "movetag"
     assert payload["requested_action"]["destination"]["filename"] == "bad.exe_item1"
     assert payload["scan_context"]["verdict"] == "Malicious"
@@ -2536,3 +2536,32 @@ def test_terminal_remediation_failure_finishes_item_and_job() -> None:
     assert updated.remediation_stage.error["code"] == "missing"
     assert updated.state == "failed"
     assert service.get_job_or_404(item.job_id).state == "failed"
+
+
+@pytest.mark.parametrize('verdict,reason,encrypted,violation_action,not_scanned_action,expected', [
+    ('Non-Compliant', '', False, 'quarantine', 'delete', 'quarantine'),
+    ('Non Compliant', '', False, 'quarantine', 'delete', 'quarantine'),
+    ('Non-Compliant', '', False, 'detect_only', 'delete', None),
+    ('Not Scanned', 'Encrypted file', True, 'quarantine', 'delete', 'quarantine'),
+    ('Not Scanned', 'Encrypted file', True, 'detect_only', 'delete', None),
+    ('Not Scanned', 'Encrypted file', False, 'quarantine', 'delete', 'delete'),
+    ('Not Scanned', 'File too large', True, 'quarantine', 'delete', 'delete'),
+    ('Malicious', 'Encrypted file', True, 'delete', 'delete', 'quarantine'),
+])
+def test_policy_violation_actions_and_malicious_priority(verdict, reason, encrypted,
+        violation_action, not_scanned_action, expected):
+    request = PolicyHandoffRequest(job_id='job-1', job_item_id='item-1',
+        object_identity='/test/file.pdf', content_source=ContentSource(mode='original'),
+        delivery_requirements=DeliveryRequirements(wait_for_dianna=False),
+        scan_result=ScanResult(verdict=verdict, verdict_details={'reason':reason}, file_info={'file_type':'PDFFileType'}),
+        item_payload={}, policy_context={'resolved_policy':{
+            'malicious_verdict':{'action':'quarantine'},
+            'verdict_actions':{'non_compliant':violation_action,'not_scanned':not_scanned_action},
+            'non_compliance':{'block_encrypted':encrypted,'blocked_file_types':['pdf'] if verdict == 'Malicious' else []}}})
+    result = asyncio.run(stub_policy_engine(request))
+    if expected is None:
+        assert result.remediation.state == 'skipped'
+    else:
+        assert result.remediation.details['remediation_plan']['action'] == expected
+    if encrypted and reason == 'Encrypted file' and verdict != 'Malicious':
+        assert result.policy_stage_result.decision_trace['policy_reason'] == 'encrypted_file'

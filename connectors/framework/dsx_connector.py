@@ -18,6 +18,7 @@ from typing import Callable, Awaitable, Optional
 from starlette.responses import StreamingResponse, JSONResponse, Response
 
 from connectors.framework.base_config import BaseConnectorConfig
+from shared.models.connector_models import ObjectListingRequest
 from shared.models.connector_models import AssetDiscoveryResponse, ObjectListingResponse, ScanRequestModel, ConnectorInstanceModel, ConnectorStatusEnum, \
     ItemActionEnum
 from shared.routes import DSXConnectAPI, ConnectorAPI, service_url, API_PREFIX_V1, ConnectorPath, ScanPath, route_path, \
@@ -284,7 +285,6 @@ class DSXConnector:
         self.dsx_connect_url = str(connector_config.dsx_connect_url).rstrip('/')
         if not self.register_with_core:
             dsx_logging.info("Connector registration with 1g dsx-connect is disabled for this runtime.")
-        self.dsx_connect_v2_url = str(getattr(connector_config, "dsx_connect_v2_url", None) or self.dsx_connect_url).rstrip("/")
         self._ng_registered_integration_id = str(getattr(connector_config, "integration_id", "") or "").strip() or None
         if self.register_with_control_plane:
             dsx_logging.info("Connector registration with dsx-connect-v2 control plane is enabled.")
@@ -723,6 +723,7 @@ class DSXConnector:
         if isinstance(explicit, dict):
             for key, value in explicit.items():
                 capabilities[str(key)] = bool(value)
+        capabilities["enumeration_filter"] = bool(self.object_listing_handler and "protection_policy" in inspect.signature(self.object_listing_handler).parameters)
         capabilities.setdefault("write", False)
         return capabilities
 
@@ -764,7 +765,7 @@ class DSXConnector:
         }
 
     def _control_plane_client(self, *, timeout):
-        return authenticated_async_client(self._control_plane_auth, self.dsx_connect_v2_url,
+        return authenticated_async_client(self._control_plane_auth, self.dsx_connect_url,
                                           verify=self._httpx_verify, timeout=timeout)
 
     async def enabled_monitor_scopes(self) -> list[dict]:
@@ -772,16 +773,31 @@ class DSXConnector:
         integration_id = self._ng_registered_integration_id
         if not integration_id:
             return []
-        base = self.dsx_connect_v2_url.rstrip("/") + "/api/v1/control-plane"
+        base = self.dsx_connect_url.rstrip("/") + "/api/v1/control-plane"
         async with self._control_plane_client(timeout=10) as client:
             integration = await client.get(base + "/integrations/" + integration_id)
             integration.raise_for_status()
-            if not integration.json().get("enabled"):
+            integration_config = integration.json()
+            if not integration_config.get("enabled"):
                 return []
             response = await client.get(base + "/scopes", params={"integration_id": integration_id})
             response.raise_for_status()
-            return [scope for scope in response.json() if scope.get("integration_id") == integration_id
-                    and scope.get("enabled") and scope.get("mode") == "monitor"]
+            from shared.protection.filters import resolve_selection_policy
+            scopes = [scope for scope in response.json() if scope.get("integration_id") == integration_id
+                      and scope.get("enabled") and scope.get("mode") == "monitor"]
+            for scope in scopes:
+                scope["protection_policy"] = resolve_selection_policy(
+                    integration_config.get("config"), scope.get("post_scan_policy"))
+            return scopes
+
+    def _selection_labels(self):
+        return {**(getattr(self.connector_config, "connector_labels", {}) or {}),
+                "selection": {
+                    "format": "rsync-filter-v3",
+                    "protection_restriction": getattr(self.connector_config, "protection_restriction", ""),
+                    "legacy_filter": getattr(self.connector_config, "filter", ""),
+                    "legacy_root": getattr(self.connector_config, "asset", ""),
+                }}
 
     def _ng_registration_payload(self) -> dict[str, Any]:
         integration_id = str(getattr(self.connector_config, "integration_id", "") or "").strip() or None
@@ -796,7 +812,7 @@ class DSXConnector:
             "base_url": self.connector_running_model.url,
             "capabilities": self._ng_capabilities(),
             "health": self._ng_health(),
-            "labels": getattr(self.connector_config, "connector_labels", {}) or {},
+            "labels": self._selection_labels(),
             "lease_seconds": int(getattr(self.connector_config, "lease_seconds", 120) or 120),
         }
         return {key: value for key, value in payload.items() if value is not None}
@@ -806,7 +822,7 @@ class DSXConnector:
             "health": self._ng_health(),
             "connector_version": self.connector_version,
             "capabilities": self._ng_capabilities(),
-            "labels": getattr(self.connector_config, "connector_labels", {}) or {},
+            "labels": self._selection_labels(),
             "lease_seconds": int(getattr(self.connector_config, "lease_seconds", 120) or 120),
         }
 
@@ -848,7 +864,7 @@ class DSXConnector:
                 message="NG registration disabled",
                 description="register_with_control_plane=false",
             )
-        url = service_url(self.dsx_connect_v2_url, NG_API_PREFIX_V1, "control-plane", "connectors", "register")
+        url = service_url(self.dsx_connect_url, NG_API_PREFIX_V1, "control-plane", "connectors", "register")
         try:
             async with self._control_plane_client(timeout=20.0) as client:
                 resp = await client.post(url, json=self._ng_registration_payload())
@@ -880,7 +896,7 @@ class DSXConnector:
             )
         instance_id = self.connector_instance_id
         url = service_url(
-            self.dsx_connect_v2_url,
+            self.dsx_connect_url,
             NG_API_PREFIX_V1,
             "control-plane",
             "connectors",
@@ -1215,7 +1231,7 @@ class DSXConnector:
 
     async def _scan_file_request_ng(self, scan_request: ScanRequestModel) -> StatusResponse:
         payload = self._ng_scan_batch_payload([scan_request])
-        url = service_url(self.dsx_connect_v2_url, NG_API_PREFIX_V1, "execution", "jobs", "batch")
+        url = service_url(self.dsx_connect_url, NG_API_PREFIX_V1, "execution", "jobs", "batch")
         async with self._control_plane_client(timeout=20.0) as client:
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
@@ -1229,7 +1245,7 @@ class DSXConnector:
 
     async def _scan_file_request_batch_ng(self, scan_requests: list[ScanRequestModel]) -> StatusResponse:
         payload = self._ng_scan_batch_payload(scan_requests)
-        url = service_url(self.dsx_connect_v2_url, NG_API_PREFIX_V1, "execution", "jobs", "batch")
+        url = service_url(self.dsx_connect_url, NG_API_PREFIX_V1, "execution", "jobs", "batch")
         async with self._control_plane_client(timeout=20.0) as client:
             resp = await client.post(url, json=payload)
             resp.raise_for_status()
@@ -1462,6 +1478,11 @@ class DSXAConnectorRouter(APIRouter):
                  response_model=ObjectListingResponse,
                  dependencies=[Depends(require_dsx_hmac)],
                  )(self.get_objects)
+
+        self.post(route_path(ConnectorAPI.OBJECTS.value) + "/query",
+                  response_model=ObjectListingResponse,
+                  dependencies=[Depends(require_dsx_hmac)],
+                  )(self.query_objects)
 
         # Optional estimation endpoint: returns count preflight if supported by connector.
         self.get(route_path(ConnectorAPI.ESTIMATE.value),
@@ -1733,6 +1754,21 @@ class DSXAConnectorRouter(APIRouter):
         if isinstance(res, AssetDiscoveryResponse):
             return res
         return AssetDiscoveryResponse.model_validate(res)
+
+    async def query_objects(self, request: ObjectListingRequest) -> ObjectListingResponse:
+        handler = self._connector.object_listing_handler
+        if handler is None or "protection_policy" not in inspect.signature(handler).parameters:
+            raise HTTPException(status_code=409, detail="enumeration_filter_not_supported")
+        from shared.protection.filters import ProtectionFilter
+        try:
+            ProtectionFilter(request.protection_policy)
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise HTTPException(status_code=422, detail="invalid_protection_filter") from exc
+        result = handler(request.scope, request.limit, request.cursor,
+                         protection_policy=request.protection_policy)
+        if inspect.isawaitable(result):
+            result = await result
+        return ObjectListingResponse.model_validate(result)
 
     async def get_objects(
         self,

@@ -128,6 +128,8 @@ class DSXAClient(_BaseDSXAClient):
         timeout: Optional[float] = 30.0,
         verify_tls: Union[bool, str] = True,
         http_proxy: Optional[str] = None,
+        max_connections: Optional[int] = None,
+        max_keepalive_connections: Optional[int] = None,
         default_protected_entity: Optional[int] = None,
         default_metadata: Optional[str] = None,
         **_legacy_kwargs: Any,
@@ -143,6 +145,13 @@ class DSXAClient(_BaseDSXAClient):
             "timeout": timeout,
             "verify": verify_tls,
         }
+        limits_kwargs: Dict[str, int] = {}
+        if max_connections is not None:
+            limits_kwargs["max_connections"] = max_connections
+        if max_keepalive_connections is not None:
+            limits_kwargs["max_keepalive_connections"] = max_keepalive_connections
+        if limits_kwargs:
+            client_kwargs["limits"] = httpx.Limits(**limits_kwargs)
         if http_proxy:
             client_kwargs["proxies"] = http_proxy
         self._client = httpx.Client(**client_kwargs)
@@ -376,6 +385,8 @@ class AsyncDSXAClient(_BaseDSXAClient):
         timeout: Optional[float] = 30.0,
         verify_tls: Union[bool, str] = True,
         http_proxy: Optional[str] = None,
+        max_connections: Optional[int] = None,
+        max_keepalive_connections: Optional[int] = None,
         default_protected_entity: Optional[int] = None,
         default_metadata: Optional[str] = None,
         **_legacy_kwargs: Any,
@@ -391,6 +402,13 @@ class AsyncDSXAClient(_BaseDSXAClient):
             "timeout": timeout,
             "verify": verify_tls,
         }
+        limits_kwargs: Dict[str, int] = {}
+        if max_connections is not None:
+            limits_kwargs["max_connections"] = max_connections
+        if max_keepalive_connections is not None:
+            limits_kwargs["max_keepalive_connections"] = max_keepalive_connections
+        if limits_kwargs:
+            client_kwargs["limits"] = httpx.Limits(**limits_kwargs)
         if http_proxy:
             client_kwargs["proxies"] = http_proxy
         self._client = httpx.AsyncClient(**client_kwargs)

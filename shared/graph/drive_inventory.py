@@ -98,7 +98,16 @@ class DriveInventory:
     def validate_url(self, url):
         expected = urlsplit(self.client.graph_url(f"drives/{quote(self.drive_id, safe='')}/"))
         actual = urlsplit(url)
-        if (actual.scheme, actual.netloc) != (expected.scheme, expected.netloc) or not actual.path.startswith(expected.path) or actual.fragment:
+        # Graph may return literal reserved characters (such as ! in drive IDs)
+        # even when the request encoded them. Compare decoded path segments so
+        # equivalent IDs match without weakening the origin or drive boundary.
+        expected_parts = [unquote(part) for part in expected.path.rstrip("/").split("/")]
+        actual_parts = [unquote(part) for part in actual.path.split("/")]
+        if ((actual.scheme, actual.netloc) != (expected.scheme, expected.netloc)
+                or actual_parts[:len(expected_parts)] != expected_parts
+                or len(actual_parts) <= len(expected_parts)
+                or any(part in {".", ".."} or "/" in part or "\\" in part for part in actual_parts)
+                or actual.fragment):
             raise InventoryInputError("invalid_graph_continuation")
 
     async def get(self, url):
@@ -127,7 +136,7 @@ class DriveInventory:
         except InvalidCursor as exc:
             raise InventoryInputError(str(exc)) from None
 
-    async def walk(self, state, *, limit, recursive, include, root, emit_folders=False):
+    async def walk(self, state, *, limit, recursive, include, root, emit_folders=False, descend=None):
         """Depth-first children traversal; retain page offsets if Graph exceeds $top."""
         output = []
         requests = 0
@@ -150,6 +159,8 @@ class DriveInventory:
                 if item.get("deleted") is not None or item.get("remoteItem") is not None:
                     continue
                 if "folder" in item and recursive:
+                    if descend is not None and not descend(path):
+                        continue
                     if emit_folders:
                         accepted = include(item, path, root)
                         if accepted is not None:
@@ -220,11 +231,14 @@ class DriveInventory:
         return AssetDiscoveryResponse(asset_type="folder", source=source, assets=assets,
                                       next_cursor=self.encode(state, binding) if state["stack"] else None)
 
-    async def objects(self, *, scope="", limit=1000, cursor=None):
+    async def objects(self, *, scope="", limit=1000, cursor=None, protection_policy=None, restriction=""):
         if not 1 <= limit <= 5000:
             raise InventoryInputError("invalid_limit")
         path = self.scope_path(scope)
+        from shared.protection.filters import EffectiveSelection
+        selection = EffectiveSelection(protection_policy, restriction) if protection_policy is not None or restriction else None
         binding = self.binding("objects", path)
+        binding += ["rsync-filter-v3", protection_policy or {}, restriction]
         state = self.decode(cursor, binding) if cursor else {
             "stack": [{"path": path, "url": self.children_url(path, limit), "offset": 0}],
         }
@@ -232,6 +246,9 @@ class DriveInventory:
         def include(item, item_path, root):
             relative = item_path[len(self.root):].strip("/") if self.root else item_path
             if "file" not in item or not item.get("id") or not relpath_matches_filter(relative, self.file_filter):
+                return None
+            scope_relative = item_path[len(path):].strip("/") if path else item_path
+            if selection is not None and not selection.allows(scope_relative, repository_path=self.selector(item_path)):
                 return None
             location = (f"spitem://{quote(self.tenant_id, safe='')}/{quote(self.drive_id, safe='')}/{quote(item['id'], safe='')}"
                         if getattr(self.client, "tenant_inventory_enabled", False) else item["id"])
@@ -241,8 +258,12 @@ class DriveInventory:
                                                "drive_id": self.drive_id, "path": item_path,
                                                "etag": item.get("eTag"), "last_modified": item.get("lastModifiedDateTime")})
 
-        objects = await self.walk(state, limit=limit, recursive=True, include=include, root=path)
-        return ObjectListingResponse(scope=scope or self.selector(path), objects=objects,
+        objects = await self.walk(
+            state, limit=limit, recursive=True, include=include, root=path,
+            descend=(lambda item_path: selection.traverses(
+                item_path[len(path):].strip("/") if path else item_path,
+                repository_path=self.selector(item_path))) if selection is not None else None)
+        return ObjectListingResponse(scope=scope or self.selector(path), selection_applied=protection_policy is not None, objects=objects,
                                      next_cursor=self.encode(state, binding) if state["stack"] else None)
 
 
@@ -288,10 +309,10 @@ async def discover_drive_assets(client, asset_type="folder", source="configured_
                                       unsupported=status == "unsupported", message=message)
 
 
-async def list_drive_objects(client, scope="", limit=1000, cursor=None):
+async def list_drive_objects(client, scope="", limit=1000, cursor=None, *, protection_policy=None, restriction=""):
     try:
         inventory = await client.inventory(scope=scope) if getattr(client, "tenant_inventory_enabled", False) else await client.inventory()
-        return await inventory.objects(scope=scope, limit=limit, cursor=cursor)
+        return await inventory.objects(scope=scope, limit=limit, cursor=cursor, protection_policy=protection_policy, restriction=restriction)
     except Exception as exc:
         status, message = inventory_error(exc)
         return ObjectListingResponse(scope=scope, status=status, unsupported=status == "unsupported", message=message)

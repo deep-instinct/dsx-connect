@@ -524,6 +524,8 @@ def test_create_scope_rejects_overlapping_path_scope() -> None:
     except HTTPException as exc:
         assert exc.status_code == 409
         assert exc.detail["code"] == "scope_overlap"
+        assert exc.detail["conflicting_asset_name"] == "Finance"
+        assert "Protected Assets" in exc.detail["message"]
     else:
         raise AssertionError("expected overlapping scope conflict")
 
@@ -762,3 +764,29 @@ def test_registered_connector_monitoring_advertisement_is_required():
     assert service.monitoring_supported(integration.integration_id) is False
     service.heartbeat_connector_instance(instance.connector_instance_id,ConnectorInstanceHeartbeat(capabilities={'monitor':True,'events':False}))
     assert service.monitoring_supported(integration.integration_id) is True
+
+
+def test_narrow_filesystem_scope_changes_matching_root():
+    service = build_service()
+    integration = service.create_integration(IntegrationCreate(platform='filesystem', platform_key='nfs-lab', display_name='NFS'))
+    scope = service.create_scope(ProtectedScopeCreate(integration_id=integration.integration_id, scope_type='path', resource_selector='/share', display_name='Share', mode='full_scan'))
+    result = service.update_scope(scope.scope_id, ProtectedScopeUpdate(resource_selector='/share/staging'))
+    assert result.resource_selector == '/share/staging'
+    assert result.normalized_selector == '/share/staging'
+    assert result.scope_id == scope.scope_id
+    assert service.match_scope(integration_id=integration.integration_id, scope_type='path', resource_selector='/share/documents/a.pdf') is None
+    assert service.match_scope(integration_id=integration.integration_id, scope_type='path', resource_selector='/share/staging/a.pdf').scope_id == scope.scope_id
+
+
+def test_narrow_filesystem_scope_rejects_expansion_siblings_and_traversal():
+    service = build_service()
+    integration = service.create_integration(IntegrationCreate(platform='filesystem', platform_key='nfs-lab', display_name='NFS'))
+    scope = service.create_scope(ProtectedScopeCreate(integration_id=integration.integration_id, scope_type='path', resource_selector='/share/staging', display_name='Staging', mode='full_scan'))
+    for selector in ['/share', '/share/staging2', '/share/staging/../documents', '/share/staging/*', '/share/staging/%2e%2e/documents']:
+        try:
+            service.update_scope(scope.scope_id, ProtectedScopeUpdate(resource_selector=selector))
+        except HTTPException as exc:
+            assert exc.status_code == 422
+        else:
+            raise AssertionError(selector)
+    assert service.get_scope_or_404(scope.scope_id).resource_selector == '/share/staging'

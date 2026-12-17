@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import httpx
 import pytest
 
@@ -135,3 +136,65 @@ def test_error_messages_do_not_leak_graph_body_or_credentials():
     response = httpx.Response(403, request=httpx.Request("GET", "https://graph.microsoft.com"), text="SECRET")
     assert inventory_error(httpx.HTTPStatusError("SECRET", request=response.request, response=response)) == ("permission_denied", "graph_access_denied")
     assert inventory_error(RuntimeError("SECRET")) == ("error", "graph_inventory_failed")
+
+
+@pytest.mark.parametrize("drive_path", ["b!example", "b%21example", "b%21exampl%65"])
+def test_graph_continuation_accepts_equivalent_drive_encoding(drive_path):
+    client = SimpleNamespace(graph_url=lambda path: "https://graph.microsoft.com/v1.0/" + path)
+    inv = DriveInventory(client, "sharepoint", "tenant", "b!example", "", "Test", "key")
+    inv.validate_url(f"https://graph.microsoft.com/v1.0/drives/{drive_path}/root/delta?token=test")
+
+
+@pytest.mark.parametrize("url", [
+    "https://attacker.example/v1.0/drives/b!example/root/delta",
+    "https://graph.microsoft.com/v1.0/drives/b!other/root/delta",
+    "https://graph.microsoft.com/v1.0/drives/b!example-other/root/delta",
+    "https://graph.microsoft.com/v1.0/drives/b!example/root/%2e%2e/delta",
+    "https://graph.microsoft.com/v1.0/drives/b!example%2froot/delta",
+    "https://graph.microsoft.com/v1.0/drives/b!example/root/delta#fragment",
+])
+def test_graph_continuation_keeps_origin_and_drive_boundary(url):
+    client = SimpleNamespace(graph_url=lambda path: "https://graph.microsoft.com/v1.0/" + path)
+    inv = DriveInventory(client, "sharepoint", "tenant", "b!example", "", "Test", "key")
+    with pytest.raises(InventoryInputError, match="invalid_graph_continuation"):
+        inv.validate_url(url)
+
+
+@pytest.mark.asyncio
+async def test_request_filter_is_scope_relative_and_prunes_provider_walk(inventory):
+    policy = {'protection_filter': '+ */\n+ *.txt\n- *'}
+    items = await all_pages(lambda cursor: inventory.objects(
+        scope='base', limit=1, cursor=cursor, protection_policy=policy,
+        restriction='- /Legal/***'))
+    assert [x.display_name for x in items] == ['base/Team #1/nested.txt', 'base/a.txt']
+    assert not any('Legal' in url for url in inventory.seen)
+
+
+@pytest.mark.asyncio
+async def test_filtered_cursor_cannot_be_reused_with_changed_selection(inventory):
+    policy = {'protection_filter': '+ */\n+ *.txt\n- *'}
+    first = await inventory.objects(limit=1, protection_policy=policy)
+    assert first.next_cursor and first.selection_applied
+    for kwargs in [dict(protection_policy={'protection_filter': ''}),
+                   dict(protection_policy=policy, restriction='- *.tmp')]:
+        with pytest.raises(InventoryInputError, match='invalid_cursor'):
+            await inventory.objects(limit=1, cursor=first.next_cursor, **kwargs)
+
+
+@pytest.mark.asyncio
+async def test_excluded_page_preserves_continuation_and_matched_limit(inventory):
+    inventory.max_requests = 1
+    first = await inventory.objects(limit=1, protection_policy={'protection_filter': '- **'})
+    assert first.objects == []
+    assert first.next_cursor
+    # A resumed page can still be empty and must eventually terminate.
+    items = await all_pages(lambda cursor: inventory.objects(
+        limit=1, cursor=cursor, protection_policy={'protection_filter': '- **'}))
+    assert items == []
+
+
+@pytest.mark.asyncio
+async def test_request_rules_are_relative_to_nested_scope_not_configured_root(inventory):
+    page = await inventory.objects(scope='base/Team #1',
+        protection_policy={'protection_filter': '+ /nested.txt\n- *'})
+    assert [x.display_name for x in page.objects] == ['base/Team #1/nested.txt']

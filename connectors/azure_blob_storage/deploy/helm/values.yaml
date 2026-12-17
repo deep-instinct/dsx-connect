@@ -67,9 +67,14 @@ secrets:
 dataVolume:
   enabled: true
   mountPath: "/app/data"
+  persistence:
+    enabled: false
+    size: 1Gi
 
 # Uvicorn concurrency and pod replicas
 # 'workers' = Uvicorn worker processes per pod (in-pod parallelism)
 # 'replicaCount' = number of pods (horizontal scale/HA)
 workers: 1
 replicaCount: 1
+
+resources: {}

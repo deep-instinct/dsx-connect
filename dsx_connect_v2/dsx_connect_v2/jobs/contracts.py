@@ -282,6 +282,8 @@ class RemediationRequested(BaseModel):
     integration_id: str | None = None
     scope_id: str | None = None
     object_identity: str
+    protected_asset_root: str | None = None
+    protected_asset_platform: str | None = None
     content_source: ContentSource = Field(default_factory=ContentSource)
     scan_result: ScanResult
     remediation_plan: RemediationRequest
@@ -304,6 +306,8 @@ class RemediationRequested(BaseModel):
             object_identity=self.object_identity,
             emitted_at=self.emitted_at,
             payload={
+                "protected_asset_root": self.protected_asset_root,
+                "protected_asset_platform": self.protected_asset_platform,
                 "content_source": self.content_source.model_dump(mode="json"),
                 "scan_result": self.scan_result.model_dump(mode="json", by_alias=True),
                 "remediation_plan": self.remediation_plan.remediation_plan,
@@ -318,6 +322,8 @@ class RemediationRequested(BaseModel):
             integration_id=envelope.integration_id,
             scope_id=envelope.scope_id,
             object_identity=envelope.object_identity,
+            protected_asset_root=envelope.payload.get("protected_asset_root"),
+            protected_asset_platform=envelope.payload.get("protected_asset_platform"),
             emitted_at=envelope.emitted_at,
             content_source=ContentSource.model_validate(envelope.payload.get("content_source") or {}),
             scan_result=ScanResult.model_validate(envelope.payload.get("scan_result") or {}),
@@ -330,24 +336,48 @@ class RemediationRequested(BaseModel):
     def as_connector_remediation_request(self) -> ConnectorRemediationRequest:
         plan = self.remediation_plan.remediation_plan
         action = str(plan.get("action") or "nothing").strip().lower()
+        tags = {k: str(v) for k, v in (plan.get("tags") or {}).items()}
+        tags["dsxa_verdict"] = self.scan_result.verdict or "Unknown"
+        if plan.get("policyReason"):
+            tags["policy_reason"] = str(plan["policyReason"])
         if action == "delete":
             return ConnectorRemediationRequest(action="delete")
         if action == "tag_only":
             return ConnectorRemediationRequest(
                 action="tag",
-                tags={k: str(v) for k, v in (plan.get("tags") or {"Verdict": "Malicious"}).items()},
+                tags=tags,
             )
         if action == "quarantine":
-            quarantine_target = plan.get("quarantineTarget") or {}
+            quarantine_target = dict(plan.get("quarantineTarget") or {})
             move_target = (
                 plan.get("targetPath")
                 or plan.get("target_path")
                 or (quarantine_target.get("path"))
                 or (quarantine_target.get("prefix"))
             )
+            source_name = self.content_source.locator or self.object_identity
+            root_details = {}
+            if self.protected_asset_root:
+                from shared.protection.filters import relative_path
+                from shared.protection.quarantine import resolve_quarantine_directory
+                source_relative = relative_path(self.protected_asset_root, self.object_identity,
+                                                platform=self.protected_asset_platform or "")
+                source_name = source_relative
+                preserve = bool(quarantine_target.get("preserve_relative_path", False))
+                move_target = resolve_quarantine_directory(
+                    self.protected_asset_root, move_target or "di-quarantine",
+                    source_relative=source_relative, preserve_relative_path=preserve,
+                    platform=self.protected_asset_platform or "")
+                root_details = {"protected_asset_root": self.protected_asset_root,
+                                "source_relative_path": source_relative,
+                                "preserve_relative_path": preserve,
+                                "destination_resolved": True}
+                # Core has already appended the source-relative parent, exactly
+                # once. Connectors must not append repository-relative parents.
+                quarantine_target["preserve_relative_path"] = False
             tag_enabled = bool(plan.get("tag"))
             resolved_filename = _resolved_quarantine_filename(
-                self.content_source.locator or self.object_identity,
+                source_name,
                 self.job_item_id,
                 suffix_length=int(quarantine_target.get("suffix_length") or 10),
             )
@@ -358,8 +388,9 @@ class RemediationRequested(BaseModel):
             return ConnectorRemediationRequest(
                 action="movetag" if tag_enabled else "move",
                 destination=destination,
-                tags={k: str(v) for k, v in (plan.get("tags") or {"Verdict": "Malicious"}).items()} if tag_enabled else {},
+                tags=tags if tag_enabled else {},
                 details={
+                    **root_details,
                     "quarantine_target": quarantine_target,
                     "resolved_filename": resolved_filename,
                 },

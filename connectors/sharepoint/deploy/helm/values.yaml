@@ -76,3 +76,6 @@ dataVolume:
 # 'replicaCount' = number of pods (horizontal scale/HA)
 workers: 1
 replicaCount: 1  # Does not parallelize Full Scan enumeration; replicas still serve concurrent read_file via Service LB.
+
+# Explicit requests avoid oversized platform defaults.
+resources: {}

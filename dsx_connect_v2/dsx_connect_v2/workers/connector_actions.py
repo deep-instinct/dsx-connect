@@ -213,6 +213,16 @@ def _connector_item_action_sync(
     control_plane: ControlPlaneService | None,
     source_path: str | None = None,
 ) -> RemediationResult:
+    if (request.scope_id and request.remediation_plan.remediation_plan.get("action") == "quarantine"
+            and not request.protected_asset_root):
+        if control_plane is None:
+            raise TerminalScanError("quarantine_asset_root_missing", "Scoped quarantine requires its protected asset root")
+        scope = control_plane.get_scope_or_404(request.scope_id)
+        if scope.integration_id != request.integration_id:
+            raise TerminalScanError("quarantine_scope_mismatch", "Quarantine scope does not belong to the integration")
+        integration = control_plane.get_integration_or_404(scope.integration_id)
+        request = request.model_copy(update={"protected_asset_root":scope.resource_selector,
+                                             "protected_asset_platform":integration.platform})
     config = resolve_connector_action_runtime_config(request, control_plane=control_plane)
     normalized_request = request.as_connector_remediation_request()
     connector_action = request.as_connector_action_request()

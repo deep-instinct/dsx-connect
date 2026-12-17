@@ -406,14 +406,16 @@
     .bulk-action-row { display:flex; align-items:center; gap:7px; padding:4px 6px; white-space:nowrap; }
     .bulk-action-row > span:first-child { min-width:76px; color:var(--muted); }
     .bulk-action-row button { border:0; background:transparent; box-shadow:none; padding:3px 2px; min-height:24px; color:var(--ink); }
-    .bulk-action-row button:hover { color:var(--accent); text-decoration:underline; background:transparent; }
+    .bulk-action-row button:disabled { color:var(--muted); opacity:.5; cursor:not-allowed; }
+    .bulk-action-row button:not(:disabled):hover { color:var(--accent); text-decoration:underline; background:transparent; }
     .bulk-action-row button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 
     .protection-profile-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
     .asset-protection-indicator { display: inline-flex; align-items: center; flex: 0 0 auto; }
     .asset-protection-indicator svg { width: 18px; height: 18px; stroke-width: 2; }
-    .asset-protection-indicator.protected { color: var(--good); }
+    .asset-protection-indicator.protected,
+    .asset-protection-indicator.partial { color: var(--good); }
     .asset-protection-indicator.unprotected,
     .asset-protection-indicator.disabled { color: var(--warn); }
     .asset-protection-indicator.unknown { color: var(--muted); }
@@ -474,7 +476,7 @@
     .rail-branding h1 { font-size: 14px; white-space: nowrap; }
     .rail-status { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 12px; }
     .rail-status .pill { font-size: 11px; white-space: nowrap; }
-    .rail-status .icon-button { width: 28px; min-width: 28px; height: 28px; min-height: 28px; }
+    #stat-dsxa:hover:not(:disabled) { filter: brightness(1.15); }
     .app.nav-collapsed .rail-branding { padding-inline: 0; }
     .app.nav-collapsed .rail-branding .brand { display: flex; justify-content: center; }
     .app.nav-collapsed .rail-branding .brand small,
@@ -483,6 +485,7 @@
     .app.nav-collapsed #stat-dsxa { width: 12px; height: 12px; min-width: 12px; min-height: 12px; padding: 0; font-size: 0; border-radius: 50%; }
 
     .workspace {
+      position: relative;
       display: grid;
       grid-template-columns: var(--rail-width) minmax(0, 1fr);
       min-height: 0;
@@ -507,14 +510,25 @@
     }
 
     .rail-toggle {
-      width: 38px;
-      min-height: var(--control-height-toggle);
-      padding: 5px;
-      justify-self: end;
+      position: absolute;
+      z-index: 5;
+      top: 24px;
+      left: var(--rail-width);
+      transform: translate(-50%, -50%);
+      display: grid;
+      place-items: center;
+      width: 20px;
+      height: 20px;
+      min-height: 20px;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--toolbar-bg);
+      color: var(--muted);
+      transition: left 0.16s ease;
     }
 
     .app.nav-collapsed .rail-toggle {
-      justify-self: center;
+      left: var(--rail-width-collapsed);
     }
 
     .rail-nav {
@@ -1649,6 +1663,18 @@
       grid-template-rows: auto minmax(0, 1fr);
     }
 
+    #policy-editor-drawer { width: min(900px, 100vw); }
+    #policy-editor-drawer .profile-section { display: grid; align-content: start; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+    #policy-editor-drawer .profile-section p { margin: 0; }
+    .selection-test-controls { display: flex; align-items: end; gap: 8px; }
+    .selection-test-controls label { flex: 1; min-width: 0; }
+    .selection-test-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+    .selection-test-list li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+    .selection-test-list .mono { overflow-wrap: anywhere; }
+    .profile-action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .profile-rule-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+    @media(max-width: 650px) { .profile-action-grid, .profile-rule-grid, .profile-identity { grid-template-columns: 1fr; } }
+
     .drawer.wide {
       width: min(620px, 100vw);
     }
@@ -1684,15 +1710,18 @@
       grid-template-rows: auto minmax(0, 1fr) auto;
     }
 
+    .assignment-count { min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--accent); text-decoration: underline; }
     .scan-confirm-dialog {
       width: min(480px, calc(100vw - 32px));
       padding: var(--space-7);
       border: 1px solid var(--line);
       border-radius: var(--radius);
       background: var(--surface);
-      color: var(--text);
+      color: var(--ink);
       box-shadow: var(--shadow);
     }
+    #protect-subpath-dialog { color-scheme:dark; max-height:85vh; overflow:auto; }
+    #protect-subpath-dialog :is(input,select,button):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
     #dashboard-report-dialog { width: min(1240px, calc(100vw - 24px)); height: 94vh; max-height: 94vh; padding: 16px; overflow: hidden; }
     #dashboard-report-dialog .report-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
     #dashboard-report-dialog h3 { margin: 0 auto 0 0; }
@@ -1894,6 +1923,7 @@
 <body>
   <div class="app">
     <div class="workspace">
+      <button class="rail-toggle" id="nav-toggle" type="button" title="Collapse navigation" aria-label="Collapse navigation" aria-expanded="true">&lt;</button>
       <aside class="rail" aria-label="Primary navigation">
         <header class="rail-branding">
       <div class="brand">
@@ -1902,19 +1932,10 @@
         <h1>Operator Console</h1>
       </div>
           <div class="rail-status">
-            <span class="pill warn" id="stat-dsxa" role="status" aria-label="DSXA checking">DSXA checking</span>
-        <button class="icon-button" id="refresh-dsxa" type="button" aria-label="Check DSXA reachability" title="Check DSXA reachability">
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 0 1-15.5 6.2"></path>
-            <path d="M3 12A9 9 0 0 1 18.5 5.8"></path>
-            <path d="M18 3v4h-4"></path>
-            <path d="M6 21v-4h4"></path>
-          </svg>
-        </button>
+            <button class="pill warn" id="stat-dsxa" type="button" aria-label="DSXA checking; click to check now" title="DSXA checking (click to check now)">DSXA checking</button>
           </div>
         </header>
 
-        <button class="rail-toggle" id="nav-toggle" type="button" title="Collapse navigation" aria-label="Collapse navigation">&lt;&lt;</button>
         <nav class="rail-nav">
           <button class="rail-item" type="button" data-tab="dashboard" aria-selected="true" title="Dashboard">
             <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="18" width="7" height="3" rx="1"/></svg></span>
@@ -2105,6 +2126,9 @@
               </button>
               <button type="button" id="selected-scan-actions" class="hidden" popovertarget="selected-scan-menu" aria-expanded="false">Actions ▾</button>
               <div id="selected-scan-menu" popover="auto">
+                <p id="selected-action-summary" class="muted" style="padding:4px 6px;margin:0"></p>
+                <div class="bulk-action-row"><span>Protection:</span><button type="button" id="protect-selected-assets">Protect…</button></div>
+                <div class="bulk-action-row"><span></span><button type="button" id="subpath-selected-asset">Protect a subpath…</button></div>
                 <div class="bulk-action-row"><span>Scans:</span><button type="button" id="start-selected-scans" aria-label="Start selected scans">Start</button><span aria-hidden="true">|</span><button type="button" id="stop-selected-scans" aria-label="Stop selected scans">Stop</button></div>
                 <div class="bulk-action-row"><span>Monitoring:</span><button type="button" id="enable-selected-monitoring" aria-label="Enable monitoring for selected assets">Enable</button><span aria-hidden="true">|</span><button type="button" id="disable-selected-monitoring" aria-label="Disable monitoring for selected assets">Disable</button></div>
               </div>
@@ -2236,11 +2260,8 @@
             <h2>Protection Profiles</h2>
             <p>Reusable file-flow behavior applied when protecting connector assets.</p>
           </div>
-          <div class="table-actions">
-            <label>Connector
-              <select id="policy-filter-integration"></select>
-            </label>
-            <button class="primary" id="apply-policy-filter" type="button">Apply</button>
+          <div class="table-actions separated-toolbar">
+            <div class="toolbar-filter-group" role="group" aria-label="Protection Profile filters">
             <button class="icon-button" id="refresh-policies" type="button" aria-label="Refresh protection profiles" title="Refresh protection profiles">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M21 12a9 9 0 0 1-15.5 6.2"></path>
@@ -2249,7 +2270,11 @@
                 <path d="M6 21v-4h4"></path>
               </svg>
             </button>
-            <button class="primary" id="create-policy" type="button">Create Profile</button>
+              <span id="policies-load-status" class="muted" role="status"></span>
+            </div>
+            <div class="toolbar-action-group" role="group" aria-label="Protection Profile actions">
+              <button class="icon-button" id="create-policy" type="button" aria-label="Create Protection Profile" title="Create Protection Profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            </div>
           </div>
           <div class="table-wrap">
             <table id="policies-table">
@@ -2404,7 +2429,7 @@
       </div>
     </aside>
     <div class="drawer-backdrop" id="policy-editor-backdrop"></div>
-    <aside class="drawer" id="policy-editor-drawer" aria-label="Protection Profile Editor" aria-hidden="true">
+    <aside class="drawer with-footer" id="policy-editor-drawer" aria-label="Protection Profile Editor" aria-hidden="true">
       <div class="drawer-header">
         <div>
           <h2 id="policy-editor-title">Protection Profile Editor</h2>
@@ -2416,6 +2441,7 @@
       </div>
       <div class="drawer-body">
         <form class="cards" id="default-policy-form">
+          <div class="grid-2 profile-identity">
           <label id="policy-name-field">Profile Name
             <input name="policy_name" value="Default Protection Profile" readonly>
             <span class="readonly-field hidden" id="policy-name-readonly">Default Protection Profile</span>
@@ -2423,92 +2449,77 @@
           <label class="hidden" id="policy-based-on-field">Based on Profile
             <select name="based_on_policy"></select>
           </label>
+          </div>
           <input name="policy_id" type="hidden" value="policy-1">
-          <div>
+          <section class="profile-section">
             <h3>Remediation</h3>
-            <label>Malicious verdicts
-              <select name="malicious_action">
-                <option value="detect_only">Detect Only</option>
-                <option value="quarantine">Quarantine</option>
-                <option value="delete">Delete</option>
-              </select>
-            </label>
-          </div>
-          <div>
-            <h3>Select actions for the following file verdicts</h3>
-            <div class="grid-2">
-              <label>Non-compliant
-                <select name="non_compliant_action">
-                  <option value="detect_only">Detect Only</option>
-                  <option value="quarantine">Quarantine</option>
-                  <option value="delete">Delete</option>
-                </select>
-              </label>
-              <label>Not scanned
-                <select name="not_scanned_action">
-                  <option value="detect_only">Detect Only</option>
-                  <option value="quarantine">Quarantine</option>
-                  <option value="delete">Delete</option>
-                </select>
-              </label>
-            </div>
-          </div>
-          <div>
-            <h3>File Types</h3>
-            <p>Define non-compliant file types.</p>
+            <p class="muted">Choose the action for each outcome. Malicious detections take priority over profile rules.</p>
+            <div class="profile-action-grid"><label>Malicious<select name="malicious_action"><option value="detect_only">Detect Only</option><option value="quarantine">Quarantine</option><option value="delete">Delete</option></select></label><label>Not scanned<select name="not_scanned_action"><option value="detect_only">Detect Only</option><option value="quarantine">Quarantine</option><option value="delete">Delete</option></select></label><label>Policy violations<select name="non_compliant_action"><option value="detect_only">Detect Only</option><option value="quarantine">Quarantine</option><option value="delete">Delete</option></select></label></div>
+            <p class="muted">Policy violations include DSXA non-compliant verdicts and files disallowed by this profile below.</p>
+            <label>Quarantine folder path<input name="quarantine_folder_path" value="di-quarantine"></label>
+            <p class="muted">Relative to each protected asset root, independently of file-selection rules. The destination and its contents are automatically excluded from scanning.</p>
+          </section>
+          <div class="profile-rule-grid">
+            <section class="profile-section">
+              <h3>Policy violation rules</h3>
+              <p class="muted">Enabled rules mark matching files as policy violations. Files are still scanned; these rules choose their post-scan treatment.</p>
+              <h4>Disallowed file types</h4>
             <div class="settings-list">
               <div class="setting-row">
                 <span>Executables (Windows, Mac, Linux)</span>
-                <label class="switch"><input type="checkbox" name="blocked_file_type" value="executables"><span></span></label>
+                <label class="switch"><input type="checkbox" name="blocked_file_type" value="executables" aria-label="Disallow executables"><span></span></label>
               </div>
               <div class="setting-row">
                 <span>PDF files</span>
-                <label class="switch"><input type="checkbox" name="blocked_file_type" value="pdf"><span></span></label>
+                <label class="switch"><input type="checkbox" name="blocked_file_type" value="pdf" aria-label="Disallow PDF files"><span></span></label>
               </div>
               <div class="setting-row">
                 <span>Office files with macros</span>
-                <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_macro"><span></span></label>
+                <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_macro" aria-label="Disallow Office files with macros"><span></span></label>
               </div>
               <div>
                 <h3>Office files without macros</h3>
                 <div class="settings-list">
                   <div class="setting-row nested">
                     <span>Microsoft Word</span>
-                    <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_word"><span></span></label>
+                    <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_word" aria-label="Disallow Microsoft Word without macros"><span></span></label>
                   </div>
                   <div class="setting-row nested">
                     <span>Microsoft Excel</span>
-                    <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_excel"><span></span></label>
+                    <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_excel" aria-label="Disallow Microsoft Excel without macros"><span></span></label>
                   </div>
                   <div class="setting-row nested">
                     <span>Other Office files</span>
-                    <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_other"><span></span></label>
+                    <label class="switch"><input type="checkbox" name="blocked_file_type" value="office_other" aria-label="Disallow other Office files without macros"><span></span></label>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
-          <div>
-            <h3>Protection Filter</h3>
+              <h4>Encryption</h4>
+              <div class="setting-row"><span>Encrypted files</span><label class="switch"><input type="checkbox" name="block_encrypted" aria-label="Treat encrypted files as policy violations"><span></span></label></div>
+              <p class="muted">Applies when DSXA explicitly reports “Encrypted file.” Other unscanned files use the Not scanned action.</p>
+            </section>
+          <section class="profile-section">
+            <h3>File selection</h3>
+            <p class="muted">Choose which files are scanned. Excluded files are not evaluated by the rules in this profile.</p>
             <label>Include / exclude rules
-              <textarea name="protection_filter" rows="6" spellcheck="false" placeholder="+ */&#10;+ *.pdf&#10;- *"></textarea>
+              <textarea name="protection_filter" rows="6" spellcheck="false" placeholder="+ /dsx-connect/***&#10;- *"></textarea>
             </label>
-            <p class="muted">Rsync-style rules, one per line. First match wins; paths are relative to the protected asset. Empty means all files. Applies to scans and monitoring.</p>
+            <p class="muted">Enter a selection such as dsx-connect/* for direct files or dsx-connect/** for recursive selection. Bare patterns imply include; other files are excluded. Explicit rsync +/− rules and --include/--exclude/--filter/-f arguments also work, with first-match ordering and default inclusion. Paths are relative to the protected asset. Empty means all files. Applies to scans and monitoring.</p>
             <p class="muted" id="profile-quarantine-exclusion">Always excluded: di-quarantine/ and its contents.</p>
-          </div>
-          <div>
-            <h3>Quarantine Folder Setting</h3>
-            <label>Quarantine Folder Path
-              <input name="quarantine_folder_path" value="di-quarantine">
-            </label>
-          </div>
-          <div class="cluster">
-            <button id="policy-editor-cancel" type="button">Cancel</button>
-            <button class="primary" id="policy-editor-save" type="button">Save</button>
+            <div class="selection-test-controls">
+              <label>Test against a protected asset<select id="selection-test-scope" aria-label="Asset for file-selection test"><option value="">Choose an asset…</option></select></label>
+              <button id="test-file-selection" type="button" disabled>Test</button>
+            </div>
+            <p class="muted">Shows up to 10 files selected by the unsaved rules, relative to the protected asset root. Connector restrictions still apply. No scans or changes.</p>
+            <p id="selection-test-status" role="status" class="muted"></p>
+            <ul id="selection-test-results" class="selection-test-list"></ul>
+          </section>
           </div>
           <div class="status-line" id="default-policy-status">Select a protection profile to edit.</div>
         </form>
       </div>
+      <div class="drawer-footer"><button id="policy-editor-cancel" type="button">Cancel</button><button class="primary" id="policy-editor-save" type="button">Save</button></div>
     </aside>
     <div class="drawer-backdrop" id="protection-profile-picker-backdrop"></div>
     <aside class="drawer wide with-footer" id="protection-profile-picker-drawer" aria-label="Choose Protection Profile" aria-hidden="true">
@@ -2536,6 +2547,29 @@
     </aside>
   </div>
 
+  <dialog class="scan-confirm-dialog" id="protected-subpaths-dialog" aria-labelledby="protected-subpaths-title" style="width:min(960px,94vw);max-height:85vh;overflow:auto;color-scheme:dark">
+    <h2 id="protected-subpaths-title">Protected subpaths</h2>
+    <p class="muted">Only these subpaths have protection configured. Applying a profile to the whole parent would overlap them. View an asset to change its profile; remove existing subpath protection before protecting the whole parent.</p>
+    <label>Find subpaths<input id="protected-subpaths-search" type="search" placeholder="Name, path, or profile"></label>
+    <div class="table-wrap"><table><thead><tr><th>Asset / subpath</th><th>Protection profile</th><th>Status</th><th></th></tr></thead><tbody id="protected-subpaths-body"></tbody></table></div>
+    <div class="modal-actions"><button id="protected-subpaths-prev" type="button">Previous</button><span id="protected-subpaths-page" class="muted"></span><button id="protected-subpaths-next" type="button">Next</button><button id="protected-subpaths-close" type="button">Close</button></div>
+  </dialog>
+
+  <dialog class="scan-confirm-dialog" id="protect-subpath-dialog" aria-labelledby="protect-subpath-title" style="width:min(640px,90vw)">
+    <form id="protect-subpath-form" class="cards">
+      <h2 id="protect-subpath-title">Protect a subpath</h2>
+      <p id="protect-subpath-parent" class="muted"></p>
+      <label>Folder / prefix<input name="subpath" required placeholder="For example: uploads/team-a" autocomplete="off"></label>
+      <p class="muted">Relative to the selected asset. Use a literal path without wildcards. An object-storage prefix may be empty.</p>
+      <label>Asset name (optional)<input name="asset_name" placeholder="Defaults to the resulting asset root"></label>
+      <label>Protection Profile<select name="profile"></select></label>
+      <div class="profile-section" style="overflow-wrap:anywhere"><p>Asset root: <strong id="protect-subpath-root"></strong></p><p>Example filter-relative path: <code>report.pdf</code></p><p>Profile file selection: <code id="protect-subpath-filter"></code></p><p>Quarantine destination: <span id="protect-subpath-quarantine"></span></p></div>
+      <p class="muted">Assigns the profile without starting a scan, creating a schedule, or enabling monitoring. After protecting the asset, run a manual scan, configure a schedule, or enable monitoring separately. Monitoring requires connector support and event infrastructure. Overlapping protection must be reviewed separately; this action does not replace it.</p>
+      <p id="protect-subpath-status" role="status"></p>
+      <div class="modal-actions"><button type="button" id="protect-subpath-cancel">Cancel</button><button class="primary" id="protect-subpath-save" type="submit">Protect subpath</button></div>
+    </form>
+  </dialog>
+
   <div popover="auto" id="protected-options-panel" class="protected-options-panel" role="dialog" aria-labelledby="protected-options-title">
     <strong id="protected-options-title"></strong>
     <label class="connector-filter-option"><input type="checkbox" id="protected-options-all">All</label>
@@ -2553,6 +2587,14 @@
     <div id="connector-filter-options"></div>
     <div class="modal-actions"><button type="button" id="connector-filter-cancel">Cancel</button><button type="button" id="connector-filter-apply" class="primary">Apply filters</button></div>
   </div>
+
+  <dialog class="scan-confirm-dialog" id="profile-assignments-dialog" aria-labelledby="profile-assignments-title" style="width:min(960px,calc(100vw - 32px));max-height:85vh;overflow:auto">
+    <form method="dialog" class="dashboard-actions"><h3 id="profile-assignments-title" style="margin-right:auto">Assigned Assets</h3><button class="icon-button" aria-label="Close assignments" title="Close">✕</button></form>
+    <label>Find connector or asset <input type="search" id="profile-assignments-search" placeholder="Name or path contains…"></label>
+    <p id="profile-assignments-status" role="status"></p>
+    <div class="table-wrap"><table><thead><tr><th>Connector</th><th>Asset</th><th>State</th></tr></thead><tbody id="profile-assignments-body"></tbody></table></div>
+    <div class="dashboard-actions"><button type="button" id="profile-assignments-prev">Previous</button><button type="button" id="profile-assignments-next">Next</button></div>
+  </dialog>
 
   <dialog class="scan-confirm-dialog" id="dashboard-report-dialog" aria-labelledby="dashboard-report-title">
     <div class="report-toolbar"><h3 id="dashboard-report-title">Operator report preview</h3><button type="button" id="copy-dashboard-report" data-copy-value="" data-copy-feedback="dashboard-report-status" title="Copy report text" aria-label="Copy report text">Copy text</button><button type="button" id="download-dashboard-report">Download HTML</button><button type="button" id="print-dashboard-report" disabled>Print / Save PDF</button><button type="button" class="icon-button" id="close-dashboard-report" aria-label="Close report preview" title="Close">✕</button></div>
@@ -2579,7 +2621,8 @@
     <form method="dialog">
       <h2 id="bulk-protection-title">Start scans for selected assets?</h2>
       <p id="bulk-protection-review"></p>
-      <p>Each scan submits up to 10,000 objects and uses the assigned protection profile, including any configured remediation.</p>
+      <p id="bulk-protection-explanation">Each scan submits up to 10,000 objects and uses the assigned protection profile, including any configured remediation.</p>
+      <ul id="bulk-protection-skipped" style="max-height:25vh;overflow:auto"></ul>
       <p>The reviewed selection is fixed. Assets or scopes changed after review can fail and will be reported individually.</p>
       <div class="modal-actions">
         <button type="submit" value="cancel" autofocus>Cancel</button>
@@ -3754,6 +3797,10 @@
       state.activeTab = tabName;
       updateDiscoverySettingsPolling();
       if (tabName === "settings") loadDiscoverySettings();
+      if (tabName === "policy") {
+        renderPolicies();
+        loadPolicies().catch(() => {});
+      }
       syncAssetsNav();
       setAssetsMenuOpen(tabName === "assets" && !document.querySelector(".app").classList.contains("nav-collapsed"));
       document.querySelectorAll(".rail-item").forEach((button) => {
@@ -3809,7 +3856,8 @@
       if (persist) localStorage.setItem(navStorageKey, collapsed ? "true" : "false");
       const toggle = document.getElementById("nav-toggle");
       toggle.title = collapsed ? "Expand navigation" : "Collapse navigation";
-      toggle.textContent = collapsed ? ">>" : "<<";
+      toggle.textContent = collapsed ? ">" : "<";
+      toggle.setAttribute("aria-expanded", String(!collapsed));
       toggle.setAttribute("aria-label", toggle.title);
       setAssetsMenuOpen(!collapsed && state.activeTab === "assets");
     }
@@ -3839,9 +3887,9 @@
     function renderDsxaStatus(payload) {
       const node = document.getElementById("stat-dsxa");
       node.textContent = payload?.label || "DSXA unknown";
-      node.setAttribute("aria-label", node.textContent);
+      node.setAttribute("aria-label", `${node.textContent}; click to check now`);
       node.className = pillClass(payload?.state || "unknown");
-      node.title = `${node.textContent} · ${payload?.base_url ? `${payload.base_url} (${payload.mode || "unknown"})` : `scanner mode: ${payload?.mode || "unknown"}`}`;
+      node.title = `${node.textContent} · ${payload?.base_url ? `${payload.base_url} (${payload.mode || "unknown"})` : `scanner mode: ${payload?.mode || "unknown"}`} (click to check now)`;
     }
 
     async function loadDsxaStatus() {
@@ -3907,6 +3955,21 @@
         icon = `<svg class="connector-icon" viewBox="0 0 24 24" fill="${color}" aria-hidden="true">${paths}</svg>`;
       }
       return `<span class="connector-name">${icon}<strong>${escapeHtml(integration.display_name)}</strong></span>`;
+    }
+
+    function connectorSelectionDetails(row) {
+      const instances = row.connector_instances || [];
+      const details = instances.map((instance) => {
+        const selection = instance.labels?.selection;
+        const execution = instance.capabilities?.enumeration_filter && instance.labels?.selection?.format === "rsync-filter-v3" ? "Connector" : "Control plane (compatibility mode)";
+        return `<div><strong>${escapeHtml(instance.connector_instance_id)}</strong><p>Enumeration filtering support: ${execution}</p>${selection
+          ? `<p>Deployment restriction (relative to each protected scope):</p><pre>${escapeHtml(selection.protection_restriction || "None")}</pre><p>Legacy connector filter (additional restriction):</p><pre>${escapeHtml(selection.legacy_filter || "None")}</pre><p>Legacy configured root: ${escapeHtml(selection.legacy_root || "None")}</p>`
+          : '<p>Deployment restrictions: not reported by this connector version.</p>'}</div>`;
+      }).join("");
+      const live = instances.filter((instance) => new Date(instance.expires_at).getTime() > Date.now());
+      const mode = live.length && live.every((instance) => instance.capabilities?.enumeration_filter && instance.labels?.selection?.format === "rsync-filter-v3")
+        ? "Connector" : "Control plane (compatibility mode)";
+      return `<details><summary>Protection filtering</summary><p>Enumeration execution: ${mode}</p>${details || '<p>No connector has reported its filtering configuration.</p>'}</details>`;
     }
 
     function renderConnectors() {
@@ -3993,6 +4056,7 @@
               <span class="pill">remediate ${runtimeCapabilities.remediate || capabilities.supports_move || capabilities.supports_tag ? "yes" : "no"}</span>
               <span class="pill">move ${capabilities.supports_move ? "yes" : "no"}</span>
               <span class="pill">tag ${capabilities.supports_tag ? "yes" : "no"}</span>
+              ${connectorSelectionDetails(row)}
             `;
           },
         },
@@ -4237,6 +4301,36 @@
       updateScanSelection();
     }
 
+    function selectedActionEligibility(assets, integrations, submissions = {}) {
+      const supported = ["gcs", "google_cloud_storage", "s3", "aws_s3", "azure_blob", "azure_blob_storage", "filesystem", "sharepoint", "onedrive"];
+      const byId = new Map(integrations.map((row) => { const i = row.integration || row; return [i.integration_id, i]; }));
+      const result = {start:[], stop:[], enable:[], disable:[], protect:[], subpath:[]};
+      for (const asset of assets) {
+        const integration = byId.get(asset.integration_id);
+        const usable = integration?.enabled === true && integration.capability_read === true && integration.capability_enumerate === true;
+        const protectedNow = asset.coverage_state === "protected" && Boolean(asset.matching_scope_id);
+        const tracked = submissions[asset.matching_scope_id];
+        const terminal = ["completed", "failed", "cancelled"];
+        const scan = tracked?.job_id && (!terminal.includes(tracked.state) || tracked.job_id === asset.last_scan?.job_id) ? tracked : asset.last_scan;
+        const active = Boolean(scan?.job_id && scan.state && !terminal.includes(scan.state) && scan.state !== "cancelling" && !scan.cancelling);
+        if (usable && protectedNow && !active) result.start.push(asset);
+        if (active) result.stop.push(asset);
+        if (protectedNow && asset.monitoring_supported && !asset.monitoring_configured && integration?.enabled && integration.capability_monitor === true) result.enable.push(asset);
+        if (protectedNow && asset.monitoring_configured) result.disable.push(asset);
+        if (usable && !(asset.protected_subpaths || []).length && ["unprotected", "disabled"].includes(asset.coverage_state)) result.protect.push(asset);
+        if (assets.length === 1 && usable && ["protected", "partial", "unprotected", "disabled"].includes(asset.coverage_state) && supported.includes(asset.platform)) result.subpath.push(asset);
+      }
+      return result;
+    }
+
+    function currentSelectedAssets() {
+      return Object.values(state.bulkSelected).map((asset) => state.protectedAssets.find((row) => bulkAssetKey(row) === bulkAssetKey(asset)) || asset);
+    }
+    function currentSelectedActions() {
+      return selectedActionEligibility(currentSelectedAssets(), [...state.integrations, ...state.connectorRows], state.scopeScanSubmissions);
+    }
+    let bulkProtectSelection = null;
+
     function updateScanSelection() {
       const count = Object.keys(state.bulkSelected).length;
       const page = document.getElementById("bulk-select-page");
@@ -4252,6 +4346,34 @@
       actions.disabled = state.bulkBusy;
       actions.setAttribute("aria-label", `Actions for ${count} selected assets`);
       if (!count || state.bulkBusy) document.getElementById("selected-scan-menu").hidePopover();
+      const eligible = currentSelectedActions();
+      const controls = {start:["start-selected-scans","Start","Requires enabled protection, read/enumeration support, and no active scan"],
+        stop:["stop-selected-scans","Stop","Requires an active scan"],
+        enable:["enable-selected-monitoring","Enable","Requires enabled protection and monitoring support; monitoring must be off"],
+        disable:["disable-selected-monitoring","Disable","Requires monitoring to be configured"],
+        protect:["protect-selected-assets","Protect…","Assign a profile to unprotected or disabled assets without configured subpaths; existing protection is preserved"],
+        subpath:["subpath-selected-asset","Protect a subpath…","Select exactly one compatible asset; overlapping protection will be checked"]};
+      for (const [kind,[id,label,reason]] of Object.entries(controls)) {
+        const button = document.getElementById(id);
+        button.disabled = state.bulkBusy || !eligible[kind].length;
+        button.textContent = `${label} (${eligible[kind].length}/${count})`;
+        button.title = `${eligible[kind].length} of ${count} selected assets eligible. ${reason}.`;
+      }
+      document.getElementById("selected-action-summary").textContent = `${count} selected · counts show eligible assets`;
+
+    }
+
+    function renderBulkReviewDetails(operation, skipped = []) {
+      document.getElementById("bulk-protection-explanation").textContent = operation.action === "scan"
+        ? "Each scan submits up to 10,000 objects and uses its assigned profile, including any configured remediation."
+        : "Assigns the selected profile without starting a scan. Existing enabled protection is preserved.";
+      const list = document.getElementById("bulk-protection-skipped");
+      list.replaceChildren();
+      const reasons = (operation.outcomes || []).filter((row) => row.kind === "skip")
+        .map((row) => `${row.display_name || row.selector}: ${row.reason || "Not eligible"}`);
+      for (const message of [...skipped, ...reasons].slice(0, 10)) {
+        const item = document.createElement("li"); item.textContent = message; list.append(item);
+      }
     }
 
     async function confirmSelectedScans() {
@@ -4259,16 +4381,22 @@
       state.bulkBusy = true;
       updateScanSelection();
       try {
-        const targets = Object.values(state.bulkSelected).map((asset) => ({
+        const eligible = currentSelectedActions().start;
+        if (!eligible.length) return;
+        const selectedCount = Object.keys(state.bulkSelected).length;
+        const targets = eligible.map((asset) => ({
           integration_id: asset.integration_id, selector: asset.selector, display_name: asset.display_name,
         }));
         const operation = await fetchJson('/api/v1/ui/assets/bulk-protection/preview', {
           method: "POST", body: JSON.stringify({action: "scan", targets}),
         });
+        renderBulkReviewDetails(operation, currentSelectedAssets().filter((a) => !eligible.some((e) => bulkAssetKey(e) === bulkAssetKey(a)))
+          .map((a) => `${a.display_name || a.selector}: requires enabled protection, scan support and no active scan`));
         const {scan = 0, skip} = operation.review;
         const dialog = document.getElementById("bulk-protection-confirm");
         document.getElementById("bulk-protection-review").textContent =
-          `${operation.total} assets selected. ${scan} scans ready to start, ${skip} skipped.`;
+          `${selectedCount} assets selected. ${scan} scans ready to start, ${skip + selectedCount - eligible.length} skipped.`;
+        document.getElementById("bulk-protection-title").textContent = "Start scans for selected assets?";
         const apply = document.getElementById("bulk-protection-apply");
         apply.textContent = `Start ${scan} ${scan === 1 ? "scan" : "scans"}`;
         apply.disabled = !scan;
@@ -4299,7 +4427,7 @@
           await loadOverview();
           await loadProtectedAssets();
           if (operation.progress.failed) {
-            alert(`Unable to submit scans for ${operation.progress.failed} of ${operation.total} assets.`);
+            alert(`Unable to ${operation.action === "scan" ? "submit scans" : "update protection"} for ${operation.progress.failed} of ${operation.total} assets.`);
           }
         }
       } finally { state.bulkPolling = false; }
@@ -4334,6 +4462,7 @@
       if (state.bulkBusy || !Object.keys(state.bulkSelected).length) return;
       const scopes = new Map();
       const skipped = [];
+      const eligibleScopes = new Set(currentSelectedActions()[enabled ? "enable" : "disable"].map((asset) => asset.matching_scope_id));
       for (const selected of Object.values(state.bulkSelected)) {
         const asset = state.protectedAssets.find((row) => bulkAssetKey(row) === bulkAssetKey(selected)) || selected;
         const name = asset.display_name || asset.selector;
@@ -4343,10 +4472,14 @@
           skipped.push(`${name}: connector does not advertise monitoring support`);
         } else if (Boolean(asset.monitoring_configured) === enabled) {
           skipped.push(`${name}: monitoring already ${enabled ? "enabled" : "disabled"}`);
+        } else if (!eligibleScopes.has(asset.matching_scope_id)) {
+          skipped.push(`${name}: connector is disabled or unavailable`);
         } else {
           scopes.set(asset.matching_scope_id, name);
         }
       }
+      if (!scopes.size) return;
+      if (!window.confirm(`${enabled ? "Enable" : "Disable"} monitoring for ${scopes.size} eligible scopes? ${skipped.length} selected assets will be skipped.`)) return;
       state.bulkBusy = true;
       updateScanSelection();
       const failures = [];
@@ -4385,7 +4518,7 @@
       if (state.bulkBusy) return;
       const jobs = new Map();
       const terminalStates = ["completed", "failed", "cancelled"];
-      for (const asset of Object.values(state.bulkSelected)) {
+      for (const asset of currentSelectedActions().stop) {
         const scopeId = asset.matching_scope_id;
         const current = state.protectedAssets.find((row) => bulkAssetKey(row) === bulkAssetKey(asset)) || asset;
         const last = current.last_scan;
@@ -4400,7 +4533,7 @@
         alert("No active scans found for the selected assets.");
         return;
       }
-      if (!window.confirm(`Stop ${jobs.size} active ${jobs.size === 1 ? "scan" : "scans"}? Files already being processed may finish.`)) return;
+      if (!window.confirm(`Stop ${jobs.size} active ${jobs.size === 1 ? "scan" : "scans"} from ${Object.keys(state.bulkSelected).length} selected assets? Assets without active scans are skipped. Files already being processed may finish.`)) return;
       state.bulkBusy = true;
       updateScanSelection();
       const failures = [];
@@ -4430,10 +4563,27 @@
       const open = event.newState === "open";
       selectedScanActions.setAttribute("aria-expanded", String(open));
       if (open) {
+        updateScanSelection();
         const rect = selectedScanActions.getBoundingClientRect();
         selectedScanMenu.style.top = `${rect.bottom + 4}px`;
         selectedScanMenu.style.right = `${window.innerWidth - rect.right}px`;
       }
+    });
+    document.getElementById("protect-selected-assets").addEventListener("click", () => {
+      selectedScanMenu.hidePopover();
+      const assets = currentSelectedActions().protect;
+      if (!assets.length || state.bulkBusy) return;
+      const total = currentSelectedAssets().length;
+      openProtectionProfilePicker({integrationId:assets[0].integration_id, name:`${assets.length} eligible assets`});
+      bulkProtectSelection = {assets, total, skipped:currentSelectedAssets().filter((a) => !assets.some((e) => bulkAssetKey(e) === bulkAssetKey(a)))
+        .map((a) => `${a.display_name || a.selector}: not eligible for protection; existing protection is preserved`)};
+      document.getElementById("protection-profile-picker-caption").textContent = `${assets.length} of ${total} selected assets eligible for protection. Existing protected assets are preserved. No scans start automatically.`;
+    });
+    document.getElementById("subpath-selected-asset").addEventListener("click", () => {
+      selectedScanMenu.hidePopover();
+      const [asset] = currentSelectedActions().subpath;
+      if (!asset || state.bulkBusy) return;
+      openProtectSubpath({integrationId:asset.integration_id, selector:asset.selector, name:asset.display_name || asset.selector});
     });
     document.getElementById("start-selected-scans").addEventListener("click", () => {
       selectedScanMenu.hidePopover();
@@ -5115,9 +5265,10 @@
         return '<span class="pill scan-status" role="status">Updating protection…</span>';
       }
       const protectedNow = asset.coverage_state === "protected";
-      const known = ["protected", "unprotected", "disabled"].includes(asset.coverage_state);
-      const currentLabel = protectedNow ? protectedAssetPolicyLabel(asset) : known ? "Unprotected" : "Protection unknown";
-      const previous = asset.coverage_state === "disabled" ? `Protection disabled; previous profile: ${protectedAssetPolicyLabel(asset)}` : currentLabel;
+      const known = ["protected", "partial", "unprotected", "disabled"].includes(asset.coverage_state);
+      const subsets = asset.protected_subpaths || [];
+      const currentLabel = subsets.length ? partialProtectionLabel(asset) : protectedNow ? protectedAssetPolicyLabel(asset) : known ? "Unprotected" : "Protection unknown";
+      const previous = subsets.length ? "Protection is configured on subpaths. View those assets to change profiles; whole-parent protection would overlap." : asset.coverage_state === "disabled" ? `Protection disabled; previous profile: ${protectedAssetPolicyLabel(asset)}` : currentLabel;
       const attrs = `
         class="coverage-action-select"
         aria-label="Protection profile for ${escapeHtml(asset.display_name || asset.selector)}"
@@ -5129,18 +5280,118 @@
         data-scope="${escapeHtml(asset.matching_scope_id || "")}"
         data-scope-type="path"
       `;
-      const profiles = state.policyCatalog.filter((profile) => !protectedNow || profile.policy_id !== asset.policy?.policy_id)
+      const profiles = (subsets.length ? [] : state.policyCatalog).filter((profile) => !protectedNow || profile.policy_id !== asset.policy?.policy_id)
         .map((profile) => `<option value="profile:${escapeHtml(profile.policy_id)}">${escapeHtml(policyDisplayName(profile))}</option>`).join("");
       const resume = asset.coverage_state === "disabled" && asset.matching_scope_id
         ? `<option value="enable-existing">Resume ${escapeHtml(protectedAssetPolicyLabel(asset))}</option>` : "";
       const disable = protectedNow ? '<option value="disable">Unprotected — disable protection</option>' : "";
-      return `<select ${attrs} ${known ? "" : "disabled"}><option value="" selected>${escapeHtml(currentLabel)}</option>${known ? resume + profiles + disable : ""}</select>`;
+      const subpath = ["gcs", "google_cloud_storage", "s3", "aws_s3", "azure_blob", "azure_blob_storage", "filesystem", "sharepoint", "onedrive"].includes(asset.platform)
+        ? '<option value="protect-subpath">Protect a subpath…</option>' : "";
+      const view = subsets.length ? `<option value="view-subpaths">View protected subpaths (${subsets.length})…</option>` : "";
+      return `<select ${attrs} ${known ? "" : "disabled"}><option value="" selected>${escapeHtml(currentLabel)}</option>${known ? view + subpath + resume + profiles + disable : ""}</select>`;
+    }
+
+    function subpathProfileLabel(child) {
+      const profile = state.policyCatalog.find((entry) => entry.policy_id === child.policy_id);
+      return profile ? policyDisplayName(profile) : child.profile_name;
+    }
+    function partialProtectionLabel(asset) {
+      const children = asset.protected_subpaths || [];
+      const active = children.filter((child) => child.enabled);
+      const names = [...new Set(active.map(subpathProfileLabel))];
+      const summary = names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2} more` : "");
+      return active.length ? `Partially protected — ${summary}` : "Subpath protection configured (disabled)";
+    }
+    let subpathViewerAsset = null;
+    let subpathViewerPage = 0;
+    function openProtectedSubpaths(asset) {
+      subpathViewerAsset = asset;
+      subpathViewerPage = 0;
+      document.getElementById("protected-subpaths-search").value = "";
+      document.getElementById("protected-subpaths-title").textContent = `Protected subpaths of ${asset.display_name || asset.selector}`;
+      renderProtectedSubpaths();
+      const dialog = document.getElementById("protected-subpaths-dialog");
+      if (!dialog.open) dialog.showModal();
+    }
+    function renderProtectedSubpaths() {
+      const search = document.getElementById("protected-subpaths-search").value.toLowerCase();
+      const rows = (subpathViewerAsset?.protected_subpaths || []).filter((row) =>
+        [row.display_name, row.selector, subpathProfileLabel(row)].join(" ").toLowerCase().includes(search));
+      subpathViewerPage = Math.min(subpathViewerPage, Math.max(0, Math.ceil(rows.length / 20) - 1));
+      const page = rows.slice(subpathViewerPage * 20, (subpathViewerPage + 1) * 20);
+      document.getElementById("protected-subpaths-body").innerHTML = page.map((row) => `<tr><td><strong>${escapeHtml(row.display_name)}</strong><br><span class="muted">${escapeHtml(row.selector)}</span></td><td>${escapeHtml(subpathProfileLabel(row))}</td><td>${row.enabled ? "Protected" : "Disabled"}</td><td><button type="button" data-view-child-scope="${escapeHtml(row.scope_id)}">View asset</button></td></tr>`).join("") || '<tr><td colspan="4">No matching subpaths.</td></tr>';
+      document.getElementById("protected-subpaths-page").textContent = rows.length ? `${subpathViewerPage * 20 + 1}–${Math.min((subpathViewerPage + 1) * 20, rows.length)} of ${rows.length}` : "0 subpaths";
+      document.getElementById("protected-subpaths-prev").disabled = subpathViewerPage === 0;
+      document.getElementById("protected-subpaths-next").disabled = (subpathViewerPage + 1) * 20 >= rows.length;
+    }
+    document.getElementById("protected-subpaths-close").addEventListener("click", () => document.getElementById("protected-subpaths-dialog").close());
+    document.getElementById("protected-subpaths-search").addEventListener("input", () => {subpathViewerPage = 0; renderProtectedSubpaths();});
+    document.getElementById("protected-subpaths-prev").addEventListener("click", () => {subpathViewerPage--; renderProtectedSubpaths();});
+    document.getElementById("protected-subpaths-next").addEventListener("click", () => {subpathViewerPage++; renderProtectedSubpaths();});
+    document.getElementById("protected-subpaths-body").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-view-child-scope]");
+      if (!button) return;
+      const child = subpathViewerAsset.protected_subpaths.find((row) => row.scope_id === button.dataset.viewChildScope);
+      if (!child) return;
+      state.protectedIntegrationFilters = [subpathViewerAsset.integration_id];
+      document.getElementById("protected-filter-coverage").value = child.enabled ? "protected" : "disabled";
+      document.getElementById("protected-filter-schedule").value = "";
+      document.getElementById("protected-filter-monitoring").value = "";
+      document.getElementById("protected-filter-asset-value").value = child.selector;
+      document.getElementById("protected-subpaths-dialog").close();
+      reloadProtectedAssetsFromFilters();
+    });
+
+    let subpathParent = null;
+    let subpathSaving = false;
+    function subpathRoot(parent, path) {
+      if (!path || path.startsWith("/") || /[*?\[\]#\\]/.test(path) || /^[a-z][a-z0-9+.-]*:/i.test(path)) throw new Error("Enter a literal relative folder/prefix without wildcards.");
+      const value = path.replace(/\/$/, "");
+      if (value.split("/").some((part) => !part || part === "." || part === "..") || decodeURIComponent(value).split("/").some((part) => part === "." || part === "..")) throw new Error("Parent traversal and empty path components are not allowed.");
+      const child = /^(sharepoint|onedrive):/.test(parent) ? value.split("/").map(encodeURIComponent).join("/") : value;
+      return parent.replace(/\/+$/, "") + "/" + child;
+    }
+
+    function updateSubpathPreview() {
+      const form = document.getElementById("protect-subpath-form");
+      const button = document.getElementById("protect-subpath-save");
+      const profile = state.policyCatalog.find((p) => p.policy_id === form.elements.profile.value);
+      try {
+        const root = subpathRoot(subpathParent.selector, form.elements.subpath.value);
+        document.getElementById("protect-subpath-root").textContent = root;
+        const definition = profile?.definition || {};
+        const targets = [definition.malicious_verdict, definition.non_compliance, definition.not_scanned]
+          .map((part) => part?.quarantine_target).filter(Boolean)
+          .map((target) => target.target_path || target.path || target.prefix).filter(Boolean);
+        const paths = [...new Set(targets.length ? targets : ["di-quarantine"])];
+        document.getElementById("protect-subpath-quarantine").textContent = paths.map((path) => root + "/" + path).join(", ");
+        document.getElementById("protect-subpath-filter").textContent = definition.protection_filter || "All eligible files";
+        document.getElementById("protect-subpath-status").textContent = "";
+        button.disabled = !profile || subpathSaving;
+      } catch (error) {
+        document.getElementById("protect-subpath-root").textContent = "—";
+        document.getElementById("protect-subpath-quarantine").textContent = "—";
+        document.getElementById("protect-subpath-status").textContent = error.message;
+        button.disabled = true;
+      }
+    }
+
+    function openProtectSubpath(asset) {
+      subpathParent = asset;
+      const form = document.getElementById("protect-subpath-form");
+      form.reset();
+      form.elements.profile.innerHTML = state.policyCatalog.map((p) => `<option value="${escapeHtml(p.policy_id)}">${escapeHtml(policyDisplayName(p))}</option>`).join("");
+      form.elements.profile.value = defaultProfileIdForIntegration(asset.integrationId);
+      document.getElementById("protect-subpath-parent").textContent = `Parent asset: ${asset.name || asset.selector}`;
+      updateSubpathPreview();
+      document.getElementById("protect-subpath-dialog").showModal();
+      form.elements.subpath.focus();
     }
 
     function renderAssetProtectionIndicator(asset) {
-      const coverage = ["protected", "unprotected", "disabled"].includes(asset.coverage_state) ? asset.coverage_state : "unknown";
-      const label = {protected: "Protected: protection is configured; not a scan verdict", unprotected: "Unprotected: no protection assigned", disabled: "Protection disabled", unknown: "Protection status unknown"}[coverage];
-      const mark = coverage === "protected" ? '<path d="m7 12 3 3 7-7"/>' : coverage === "unknown" ? '<path d="M10 9a2 2 0 1 1 3 1.73c-1 .58-1 1.27-1 2.27M12 16h.01"/>' : '<path d="M8 12h8"/>';
+      const coverage = ["protected", "partial", "unprotected", "disabled"].includes(asset.coverage_state) ? asset.coverage_state : "unknown";
+      const label = {protected: "Protected: protection is configured; not a scan verdict", partial: "Partially protected: only configured subpaths are protected", unprotected: "Unprotected: no protection assigned", disabled: "Protection disabled", unknown: "Protection status unknown"}[coverage];
+      const mark = coverage === "partial" ? '<path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>' : coverage === "protected" ? '<path d="m7 12 3 3 7-7"/>' : coverage === "unknown" ? '<path d="M10 9a2 2 0 1 1 3 1.73c-1 .58-1 1.27-1 2.27M12 16h.01"/>' : '<path d="M8 12h8"/>';
       return `<span class="asset-protection-indicator ${coverage}" role="img" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/>${mark}</svg></span>`;
     }
 
@@ -5566,6 +5817,7 @@
       form.not_scanned_action.value = actions.not_scanned;
       form.quarantine_folder_path.value = quarantinePath === "non-compliant" ? "di-quarantine" : quarantinePath;
       form.protection_filter.value = definition.protection_filter || "";
+      form.block_encrypted.checked = definition.non_compliance?.block_encrypted === true;
       const blockedTypes = new Set(definition.non_compliance?.blocked_file_types || []);
       form.querySelectorAll("input[name='blocked_file_type']").forEach((input) => {
         input.checked = blockedTypes.has(input.value);
@@ -5588,7 +5840,7 @@
           non_compliance: definition.non_compliance || {},
           auto_dianna_on_verdicts: definition.auto_dianna_on_verdicts || [],
         },
-        assigned_assets: serverSummary?.assigned_assets || 0,
+        assigned_assets: serverSummary ? serverSummary.assigned_assets : (policiesLoaded ? 0 : null),
         assignments: serverSummary?.assignments || [],
         updated_at: serverSummary?.updated_at || "",
       };
@@ -5602,11 +5854,15 @@
         .sort((a, b) => policyDisplayName(a).localeCompare(policyDisplayName(b)));
     }
 
+    let policyNameFilter = "";
     function renderPolicies() {
+      const focused = document.activeElement?.id === "policy-filter-name";
+      const caret = focused ? document.activeElement.selectionStart : null;
       const columns = [
         {
           key: "policy",
           label: "Protection Profile",
+          filterHtml: `<div class="column-filter"><span class="filter-input-wrap">${containsFilterIcon("Protection Profile Name contains filter")}<input id="policy-filter-name" type="text" value="${escapeHtml(policyNameFilter)}" aria-label="Protection Profile Name contains" placeholder="Name contains…">${clearFilterButton("policy-filter-name", policyNameFilter)}</span></div>`,
           render: (policy) => `<strong>${escapeHtml(policy.display_name)}</strong><br><span class="mono">${escapeHtml(policy.policy_id)}</span>`,
         },
         {
@@ -5624,37 +5880,33 @@
             const blockedTypes = nonCompliance.blocked_file_types || [];
             return `
               <span class="pill">malicious: ${escapeHtml(policyActionLabel(actions.malicious || rules.malicious_action))}</span>
-              <span class="pill">non-compliant: ${escapeHtml(policyActionLabel(actions.non_compliant))}</span>
+              <span class="pill">policy violations: ${escapeHtml(policyActionLabel(actions.non_compliant))}</span>
               <span class="pill">not scanned: ${escapeHtml(policyActionLabel(actions.not_scanned))}</span>
               ${blockedTypes.map((item) => `<span class="pill">${escapeHtml(item)}</span>`).join(" ")}
+              ${nonCompliance.block_encrypted ? '<span class="pill">encrypted files</span>' : ""}
               ${(rules.auto_dianna_on_verdicts || []).map((item) => `<span class="pill">dianna ${escapeHtml(item)}</span>`).join(" ")}
             `;
           },
         },
-        { key: "assigned_assets", label: "Assigned Assets", render: (policy) => String(policy.assigned_assets || 0) },
-        {
-          key: "assignments",
-          label: "Assignments",
-          render: (policy) => {
-            const assignments = (policy.assignments || [])
-              .map((assignment) => `${assignment.scope_display_name} (${assignment.source})`)
-              .join(", ");
-            return escapeHtml(assignments || "none");
-          },
-        },
+        { key: "assigned_assets", label: "Assigned Assets", render: (policy) => policy.assigned_assets === null ? '<span title="Loading assignment counts">…</span>' : `<button type="button" class="assignment-count" data-profile-assignments="${escapeHtml(policy.policy_id)}" aria-label="View assignments for ${escapeHtml(policy.display_name)}">${policy.assigned_assets || 0}</button>` },
         { key: "updated", label: "Updated", render: (policy) => escapeHtml(policy.updated_at || "") },
       ];
       renderDataTable({
         tableId: "policies-table",
         bodyId: "policies-body",
         columns,
-        rows: mergedPolicyRows(),
+        rows: mergedPolicyRows().filter((policy) => policy.display_name.toLowerCase().includes(policyNameFilter.toLowerCase())),
         emptyMessage: "No protection profiles match this filter.",
         rowAttributes: (policy) => ({
           "data-action": "edit-policy",
           "data-policy-id": policy.policy_id,
         }),
       });
+      if (focused) {
+        const input = document.getElementById("policy-filter-name");
+        input.focus();
+        input.setSelectionRange(caret, caret);
+      }
     }
 
     function protectionProfilePickerRows() {
@@ -5682,7 +5934,7 @@
             const actions = policy.outcome_rules?.verdict_actions || {};
             return `
               <span class="pill">malicious: ${escapeHtml(policyActionLabel(actions.malicious || policy.outcome_rules?.malicious_action))}</span>
-              <span class="pill">non-compliant: ${escapeHtml(policyActionLabel(actions.non_compliant))}</span>
+              <span class="pill">policy violations: ${escapeHtml(policyActionLabel(actions.non_compliant))}</span>
               <span class="pill">not scanned: ${escapeHtml(policyActionLabel(actions.not_scanned))}</span>
             `;
           },
@@ -5739,6 +5991,7 @@
         non_compliance: {
           action: nonCompliantAction,
           blocked_file_types: blockedFileTypes,
+          block_encrypted: form.block_encrypted.checked,
           quarantine_target: {
             path: quarantineFolderPath,
             collision_strategy: "suffix_random",
@@ -5763,7 +6016,7 @@
       const policy = currentDefaultPolicy();
       const quarantine = document.getElementById("default-policy-form").quarantine_folder_path.value.trim() || "di-quarantine";
       document.getElementById("profile-quarantine-exclusion").textContent = `Always excluded: ${quarantine}/ and its contents, before all include rules.`;
-      const summary = `malicious ${policyActionLabel(policy.verdict_actions.malicious)}, non-compliant ${policyActionLabel(policy.verdict_actions.non_compliant)}, not scanned ${policyActionLabel(policy.verdict_actions.not_scanned)}`;
+      const summary = `malicious ${policyActionLabel(policy.verdict_actions.malicious)}, policy violations ${policyActionLabel(policy.verdict_actions.non_compliant)}, not scanned ${policyActionLabel(policy.verdict_actions.not_scanned)}`;
       const label = state.policyEditorMode === "create"
         ? `${policy.display_name || "New policy"}: ${summary}`
         : `${policy.display_name} (${policy.policy_id}): ${summary}`;
@@ -5777,7 +6030,7 @@
         const hash = itemHash(item);
         const rawPayload = item.scan_result && Object.keys(item.scan_result).length ? item.scan_result : item;
         const raw = state.selectedScanResultItemKey === itemKey
-          ? `<div class="scan-sample-raw"><div class="detail"><pre>${escapeHtml(JSON.stringify(rawPayload, null, 2))}</pre></div></div>`
+          ? `<div class="scan-sample-raw"><div class="detail"><div class="copy-line">${copyButton(JSON.stringify(rawPayload, null, 2), "Copy JSON")}</div><pre>${escapeHtml(JSON.stringify(rawPayload, null, 2))}</pre></div></div>`
           : "";
         return `
           <div class="scan-sample-item sample-item-row" data-action="toggle-scan-item-json" data-item-key="${escapeHtml(itemKey)}">
@@ -5811,11 +6064,8 @@
     }
 
     function populateSelects() {
-      const integrationOptions = ['<option value="">all</option>'].concat(
-        state.integrations.map((row) => `<option value="${escapeHtml(row.integration.integration_id)}">${escapeHtml(row.integration.display_name)} (${escapeHtml(row.integration.integration_id)})</option>`)
-      ).join("");
       state.protectedIntegrationFilters = state.protectedIntegrationFilters.filter((id) => state.connectorRows.some((row) => row.integration.integration_id === id));
-      document.getElementById("policy-filter-integration").innerHTML = integrationOptions;
+
       populateApplicationDestinations(selectedApplicationDestinationIds(state.applications.find((app) => app.application_id === state.editingApplicationId) || {}));
     }
 
@@ -5843,7 +6093,7 @@
     }
 
     const protectedOptionSets = {
-      coverage: {title:"Protection state", options:[["unprotected","Unprotected"],["protected","Protected"],["disabled","Disabled"],["unknown","Unknown"]]},
+      coverage: {title:"Protection state", options:[["unprotected","Unprotected"],["protected","Protected"],["partial","Partially protected"],["disabled","Disabled"],["unknown","Unknown"]]},
       schedule: {title:"Schedule", options:[["scheduled","Scheduled"],["paused","Paused"],["none","No schedule"]]},
       monitoring: {title:"Monitoring", options:[["on","Configured"],["off","Not configured"]]},
     };
@@ -6288,16 +6538,59 @@
       }
     }
 
-    async function loadPolicies() {
-      const params = new URLSearchParams();
-      const integrationId = document.getElementById("policy-filter-integration").value;
-      if (integrationId) params.set("integration_id", integrationId);
-      const payload = await fetchJson(`${endpoints.policies}?${params.toString()}`);
-      state.policies = payload.policies || [];
-      renderPolicies();
+    function importAssignedPolicyProfiles() {
+      const known = new Set(state.policyCatalog.map((policy) => policy.policy_id));
+      let changed = false;
+      for (const policy of state.policies) {
+        if (!policy.policy_id) continue;
+        if (known.has(policy.policy_id)) {
+          const existing = state.policyCatalog.find((entry) => entry.policy_id === policy.policy_id);
+          if (policy.display_name && existing.display_name !== policy.display_name) {
+            existing.display_name = policy.display_name;
+            existing.definition.display_name = policy.display_name;
+            changed = true;
+          }
+          continue;
+        }
+        state.policyCatalog.push(normalizePolicyCatalogEntry({
+          policy_id: policy.policy_id,
+          display_name: policy.display_name,
+          definition: cloneValue(policy.definition || {}),
+        }));
+        known.add(policy.policy_id);
+        changed = true;
+      }
+      if (changed) {
+        savePolicyCatalog();
+        renderPolicyBaseOptions();
+      }
+    }
+
+    let policiesLoadPromise = null;
+    let policiesLoaded = false;
+    function loadPolicies() {
+      if (policiesLoadPromise) return policiesLoadPromise;
+      const status = document.getElementById("policies-load-status");
+      status.textContent = "Refreshing assignment counts…";
+      policiesLoadPromise = fetchJson(`${endpoints.policies}?include_assignments=false`)
+        .then((payload) => {
+          state.policies = payload.policies || [];
+          importAssignedPolicyProfiles();
+          policiesLoaded = true;
+          status.textContent = "";
+          renderPolicies();
+        })
+        .catch((error) => {
+          status.textContent = `Could not refresh assignment counts: ${error.message}`;
+          throw error;
+        })
+        .finally(() => { policiesLoadPromise = null; });
+      return policiesLoadPromise;
     }
 
     async function refreshAll() {
+      // Profile data is independent of scanner health and the other tables.
+      const policies = loadPolicies().catch(() => {});
       const openingComparison = state.selectComparisonOnLoad;
       if (openingComparison) await withTableLoading("scan-results-table", loadScanResults);
       if (state.activeTab === "dashboard") await loadDashboard();
@@ -6306,7 +6599,7 @@
       await loadConnectors();
       await loadApplications();
       if (!openingComparison) await loadScanResults();
-      await loadPolicies();
+      await policies;
       if (state.activeAssetsTab === "protected") {
         await loadProtectedAssets();
       }
@@ -6428,7 +6721,63 @@
       await loadApplications();
     }
 
+    let selectionTestGeneration = 0, selectionTestController = null;
+    function invalidateSelectionTest(message = "") {
+      selectionTestGeneration++;
+      selectionTestController?.abort();
+      selectionTestController = null;
+      document.getElementById("selection-test-results").innerHTML = "";
+      document.getElementById("selection-test-status").textContent = message;
+      document.getElementById("test-file-selection").disabled = !document.getElementById("selection-test-scope").value;
+    }
+    async function prepareSelectionTest() {
+      invalidateSelectionTest();
+      const generation = selectionTestGeneration;
+      const select = document.getElementById("selection-test-scope");
+      select.innerHTML = '<option value="">Loading assets…</option>';
+      document.getElementById("test-file-selection").disabled = true;
+      try {
+        const scopes = await fetchJson('/api/v1/control-plane/scopes');
+        if (generation !== selectionTestGeneration) return;
+        select.innerHTML = '<option value="">Choose an asset…</option>' + scopes.map((scope) => `<option value="${escapeHtml(scope.scope_id)}" title="${escapeHtml(scope.resource_selector)}">${escapeHtml(scope.display_name)}</option>`).join("");
+        if (!scopes.length) document.getElementById("selection-test-status").textContent = "Protect an asset first to test these rules against its files.";
+      } catch (error) {
+        if (generation === selectionTestGeneration) document.getElementById("selection-test-status").textContent = `Could not load test assets: ${error.message}`;
+      }
+    }
+    async function testFileSelection() {
+      invalidateSelectionTest();
+      const scopeId = document.getElementById("selection-test-scope").value;
+      if (!scopeId) return;
+      const generation = selectionTestGeneration;
+      const controller = selectionTestController = new AbortController();
+      const button = document.getElementById("test-file-selection");
+      button.disabled = true;
+      const status = document.getElementById("selection-test-status");
+      status.textContent = "Testing rules…";
+      try {
+        const data = await fetchJson(`${endpoints.policies}/test-selection`, {method: "POST", signal: controller.signal, timeoutMs: 12000,
+          body: JSON.stringify({scope_id: scopeId, definition: currentDefaultPolicy()})});
+        if (generation !== selectionTestGeneration) return;
+        document.getElementById("selection-test-results").innerHTML = data.samples.map((item) => `<li><span class="pill good">Selected</span><span class="mono">${escapeHtml(item.path)}</span></li>`).join("");
+        status.textContent = data.samples.length
+          ? `${data.samples.length} matching file${data.samples.length === 1 ? "" : "s"} shown.${data.has_more ? " More files may exist; this is not an exhaustive test." : ""}${data.warning ? " " + data.warning : ""}`
+          : data.has_more ? "No matches found within the preview budget. Narrow the rules to the folder you want to test." : "No files match these rules.";
+      } catch (error) {
+        if (generation === selectionTestGeneration && error.name !== "AbortError") status.textContent = `Test failed: ${error.message}`;
+      } finally {
+        if (generation === selectionTestGeneration) { button.disabled = !document.getElementById("selection-test-scope").value; selectionTestController = null; }
+      }
+    }
+    document.getElementById("test-file-selection").addEventListener("click", testFileSelection);
+    document.getElementById("selection-test-scope").addEventListener("change", () => invalidateSelectionTest());
+    document.getElementById("default-policy-form").addEventListener("input", (event) => {
+      if (["protection_filter", "quarantine_folder_path"].includes(event.target.name)) invalidateSelectionTest("Rules changed. Run Test again to refresh the sample.");
+    });
+
     function setPolicyEditorOpen(open) {
+      if (open) prepareSelectionTest();
+      else invalidateSelectionTest();
       document.getElementById("policy-editor-drawer").classList.toggle("open", open);
       document.getElementById("policy-editor-drawer").setAttribute("aria-hidden", String(!open));
       document.getElementById("policy-editor-backdrop").classList.toggle("open", open);
@@ -6439,12 +6788,14 @@
       document.getElementById("protection-profile-picker-drawer").setAttribute("aria-hidden", String(!open));
       document.getElementById("protection-profile-picker-backdrop").classList.toggle("open", open);
       if (!open) {
+        bulkProtectSelection = null;
         state.protectionProfileAsset = null;
         state.selectedProtectionProfileId = "";
       }
     }
 
     function openProtectionProfilePicker(asset) {
+      bulkProtectSelection = null;
       state.protectionProfileAsset = asset;
       state.selectedProtectionProfileId = defaultProfileIdForIntegration(asset.integrationId);
       document.getElementById("protection-profile-picker-caption").textContent = `Apply a protection profile to ${asset.name || asset.selector}.`;
@@ -6458,7 +6809,7 @@
       state.policyEditorMode = "edit";
       state.policyEditorBaseId = policy.policy_id;
       document.getElementById("policy-editor-title").textContent = policyDisplayName(policy);
-      document.getElementById("policy-editor-caption").textContent = "Edit remediation and outcome handling.";
+      document.getElementById("policy-editor-caption").textContent = "Edit file selection, remediation, and policy violation rules.";
       document.getElementById("policy-name-field").classList.remove("hidden");
       document.getElementById("policy-based-on-field").classList.add("hidden");
       document.getElementById("policy-editor-save").textContent = "Save";
@@ -6536,6 +6887,7 @@
       const current = state.protectedAssets.find((row) => asset.matchingScopeId
         ? row.matching_scope_id === asset.matchingScopeId
         : row.integration_id === asset.integrationId && row.selector === asset.selector);
+      if (current?.protected_subpaths?.length) { openProtectedSubpaths(current); return Promise.resolve(false); }
       document.getElementById("protection-change-target").textContent = asset.name || asset.selector;
       document.getElementById("protection-change-from").textContent = current?.coverage_state === "protected" ? protectedAssetPolicyLabel(current) : "Unprotected";
       document.getElementById("protection-change-to").textContent = nextProfile;
@@ -6623,9 +6975,43 @@
       }));
     }
 
+    async function applyBulkProtectionProfile(policyEntry) {
+      const selection = bulkProtectSelection;
+      if (!selection || state.bulkBusy) return;
+      state.bulkBusy = true;
+      updateScanSelection();
+      try {
+        const operation = await fetchJson('/api/v1/ui/assets/bulk-protection/preview', {method:"POST",body:JSON.stringify({
+          action:"apply", replace_existing:false, policy:cloneValue(policyEntry.definition || {}),
+          targets:selection.assets.map((a) => ({integration_id:a.integration_id,selector:a.selector,display_name:a.display_name})),
+        })});
+        renderBulkReviewDetails(operation, selection.skipped);
+        const ready = operation.review.new + operation.review.resume;
+        const skipped = selection.total - ready;
+        const dialog = document.getElementById("bulk-protection-confirm");
+        document.getElementById("bulk-protection-title").textContent = "Protect selected assets?";
+        document.getElementById("bulk-protection-review").textContent = `${selection.total} selected · ${ready} eligible · ${skipped} skipped. Apply ${policyDisplayName(policyEntry)}. Existing protection is preserved. No scans start. Resumed assets retain their previous monitoring mode.`;
+        const button = document.getElementById("bulk-protection-apply");
+        button.textContent = `Protect ${ready} assets`; button.disabled = !ready;
+        dialog.returnValue = "cancel";
+        const confirmed = await new Promise((resolve) => {dialog.addEventListener("close",()=>resolve(dialog.returnValue==="apply"),{once:true});dialog.showModal();});
+        if (!confirmed) return;
+        await fetchJson(`/api/v1/ui/assets/bulk-protection/${encodeURIComponent(operation.operation_id)}/apply`,{method:"POST"});
+        state.bulkOperationId = operation.operation_id;
+        state.bulkSelected = {};
+        setProtectionProfilePickerOpen(false);
+        renderProtectedAssets();
+        await refreshBulkOperation();
+      } finally {state.bulkBusy=false;updateScanSelection();}
+    }
+
     async function applySelectedProtectionProfile() {
       if (!state.protectionProfileAsset) return;
       const policyEntry = selectedProtectionProfileEntry();
+      if (bulkProtectSelection) {
+        await applyBulkProtectionProfile(policyEntry);
+        return;
+      }
       await protectAsset({
         ...state.protectionProfileAsset,
         policyEntry,
@@ -6986,7 +7372,7 @@
       setNavCollapsed(!document.querySelector(".app").classList.contains("nav-collapsed"));
     });
 
-    document.getElementById("refresh-dsxa").addEventListener("click", (event) => {
+    document.getElementById("stat-dsxa").addEventListener("click", (event) => {
       withBusyButton(event.currentTarget, loadDsxaStatus);
     });
     document.getElementById("refresh-connectors").addEventListener("click", () => {
@@ -7020,6 +7406,39 @@
     document.getElementById("policy-editor-cancel").addEventListener("click", cancelPolicyEditor);
     document.getElementById("policy-editor-save").addEventListener("click", savePolicyEditor);
     document.getElementById("policy-editor-backdrop").addEventListener("click", cancelPolicyEditor);
+    document.getElementById("protect-subpath-cancel").addEventListener("click", () => document.getElementById("protect-subpath-dialog").close());
+    document.getElementById("protect-subpath-form").addEventListener("input", updateSubpathPreview);
+    document.getElementById("protect-subpath-form").addEventListener("change", updateSubpathPreview);
+    document.getElementById("protect-subpath-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (subpathSaving) return;
+      subpathSaving = true;
+      const form = event.target;
+      const profile = state.policyCatalog.find((p) => p.policy_id === form.elements.profile.value);
+      const button = document.getElementById("protect-subpath-save");
+      button.disabled = true;
+      try {
+        subpathRoot(subpathParent.selector, form.elements.subpath.value);
+        const created = await fetchJson("/api/v1/ui/assets/protected-subpath", {method:"POST", timeoutMs:15000, body:JSON.stringify({
+          integration_id:subpathParent.integrationId, parent_selector:subpathParent.selector,
+          subpath:form.elements.subpath.value, display_name:form.elements.asset_name.value,
+          mode:"full_scan", definition:cloneValue(profile.definition || {}),
+        })});
+        document.getElementById("protect-subpath-dialog").close();
+        // Prefixes need not be discovered folder objects. Show the newly saved
+        // configured scope directly rather than depending on bucket discovery.
+        state.protectedIntegrationFilters = [subpathParent.integrationId];
+        document.getElementById("protected-filter-coverage").value = "protected";
+        document.getElementById("protected-filter-schedule").value = "";
+        document.getElementById("protected-filter-monitoring").value = "";
+        document.getElementById("protected-filter-asset-value").value = created.resource_selector;
+        reloadProtectedAssetsFromFilters();
+        loadOverview().catch((error) => console.warn("Protection saved; overview refresh failed", error));
+        loadPolicies().catch(() => {});
+      } catch (error) {
+        document.getElementById("protect-subpath-status").textContent = `Could not protect subpath: ${error.message}`;
+      } finally { subpathSaving = false; button.disabled = false; }
+    });
     document.getElementById("close-protection-profile-picker").addEventListener("click", () => setProtectionProfilePickerOpen(false));
     document.getElementById("protection-profile-picker-cancel").addEventListener("click", () => setProtectionProfilePickerOpen(false));
     document.getElementById("protection-profile-picker-backdrop").addEventListener("click", () => setProtectionProfilePickerOpen(false));
@@ -7039,6 +7458,7 @@
       state.policyEditorBaseId = event.target.value;
       const base = state.policyCatalog.find((policy) => policy.policy_id === event.target.value) || selectedPolicyEntry();
       applyPolicyToForm(base, { mode: "create", name });
+      prepareSelectionTest();
       document.querySelector("#default-policy-form select[name='based_on_policy']").value = state.policyEditorBaseId;
     });
     document.addEventListener("keydown", (event) => {
@@ -7136,9 +7556,7 @@
         }
       });
     });
-    document.getElementById("apply-policy-filter").addEventListener("click", () => {
-      loadPolicies().catch((error) => alert(`Protection profile refresh failed: ${error.message}`));
-    });
+
 
     document.getElementById("connectors-body").addEventListener("click", async (event) => {
       if (event.target.closest("button, input, select, textarea, a, label, [contenteditable='true']")) return;
@@ -7303,7 +7721,12 @@
       };
       select.disabled = true;
       try {
-        if (action.startsWith("profile:")) {
+        if (action === "view-subpaths") {
+          const current = state.protectedAssets.find((row) => row.integration_id === asset.integrationId && row.selector === asset.selector);
+          if (current) openProtectedSubpaths(current);
+        } else if (action === "protect-subpath") {
+          openProtectSubpath(asset);
+        } else if (action.startsWith("profile:")) {
           const policyEntry = state.policyCatalog.find((profile) => profile.policy_id === action.slice("profile:".length));
           if (!policyEntry) throw new Error("Protection profile is no longer available. Refresh and try again.");
           await protectAsset({...asset, policyEntry});
@@ -7365,7 +7788,58 @@
       renderScanResults();
     });
 
+    let assignmentProfileId = "", assignmentOffset = 0, assignmentRequest = 0, assignmentSearchTimer;
+    async function loadProfileAssignments() {
+      const request = ++assignmentRequest;
+      const params = new URLSearchParams({limit: "25", offset: String(assignmentOffset), query: document.getElementById("profile-assignments-search").value});
+      const status = document.getElementById("profile-assignments-status");
+      status.textContent = "Loading assignments…";
+      document.getElementById("profile-assignments-body").innerHTML = "";
+      document.getElementById("profile-assignments-prev").disabled = true;
+      document.getElementById("profile-assignments-next").disabled = true;
+      try {
+        const data = await fetchJson(`${endpoints.policies}/${encodeURIComponent(assignmentProfileId)}/assignments?${params}`);
+        if (request !== assignmentRequest) return;
+        document.getElementById("profile-assignments-body").innerHTML = data.assignments.map((item) => `<tr><td>${escapeHtml(item.integration_display_name)}</td><td><strong>${escapeHtml(item.scope_display_name)}</strong><br><span class="mono">${escapeHtml(item.selector)}</span></td><td>${item.enabled ? "Enabled" : "Disabled"}</td></tr>`).join("") || '<tr><td colspan="3">No matching assignments.</td></tr>';
+        status.textContent = data.total ? `${assignmentOffset + 1}–${assignmentOffset + data.assignments.length} of ${data.total} assignments` : "No matching assignments";
+        document.getElementById("profile-assignments-prev").disabled = assignmentOffset === 0;
+        document.getElementById("profile-assignments-next").disabled = assignmentOffset + data.assignments.length >= data.total;
+      } catch (error) { if (request === assignmentRequest) status.textContent = `Could not load assignments: ${error.message}`; }
+    }
+    document.getElementById("profile-assignments-search").addEventListener("input", () => {
+      ++assignmentRequest;
+      clearTimeout(assignmentSearchTimer);
+      document.getElementById("profile-assignments-prev").disabled = true;
+      document.getElementById("profile-assignments-next").disabled = true;
+      assignmentOffset = 0;
+      assignmentSearchTimer = setTimeout(loadProfileAssignments, 250);
+    });
+    document.getElementById("profile-assignments-prev").addEventListener("click", () => { assignmentOffset = Math.max(0, assignmentOffset - 25); loadProfileAssignments(); });
+    document.getElementById("profile-assignments-next").addEventListener("click", () => { assignmentOffset += 25; loadProfileAssignments(); });
+    document.getElementById("profile-assignments-dialog").addEventListener("close", () => { ++assignmentRequest; clearTimeout(assignmentSearchTimer); });
+    document.getElementById("policies-table").addEventListener("click", (event) => {
+      if (!event.target.closest('[data-clear-filter="policy-filter-name"]')) return;
+      policyNameFilter = "";
+      renderPolicies();
+      document.getElementById("policy-filter-name").focus();
+    });
+    document.getElementById("policies-table").addEventListener("input", (event) => {
+      if (event.target.id !== "policy-filter-name") return;
+      policyNameFilter = event.target.value;
+      renderPolicies();
+    });
     document.getElementById("policies-body").addEventListener("click", (event) => {
+      const assignments = event.target.closest("[data-profile-assignments]");
+      if (assignments) {
+        assignmentProfileId = assignments.dataset.profileAssignments;
+        assignmentOffset = 0;
+        document.getElementById("profile-assignments-search").value = "";
+        const profile = mergedPolicyRows().find((row) => row.policy_id === assignmentProfileId);
+        document.getElementById("profile-assignments-title").textContent = `${profile?.display_name || "Profile"} — Assigned Assets`;
+        document.getElementById("profile-assignments-dialog").showModal();
+        loadProfileAssignments();
+        return;
+      }
       const row = event.target.closest("[data-action='edit-policy']");
       if (!row) return;
       openPolicyEditor(row.dataset.policyId);
@@ -7432,12 +7906,12 @@
     const dashboardDays = consoleParams.get("dashboard_days");
     if (["1", "7", "30"].includes(dashboardDays)) document.getElementById("dashboard-days").value = dashboardDays;
     initNav();
-    selectTab(["dashboard", "assets", "scan-results", "applications", "policy", "settings"].includes(consoleParams.get("tab")) ? consoleParams.get("tab") : "dashboard");
-    if (state.activeTab === "assets") selectAssetsTab(state.activeAssetsTab);
     loadPolicyCatalog();
     loadDefaultProfiles();
     renderPolicyBaseOptions();
     applyPolicyToForm(selectedPolicyEntry());
+    selectTab(["dashboard", "assets", "scan-results", "applications", "policy", "settings"].includes(consoleParams.get("tab")) ? consoleParams.get("tab") : "dashboard");
+    if (state.activeTab === "assets") selectAssetsTab(state.activeAssetsTab);
     loadUiMeta();
     document.getElementById("default-policy-form").addEventListener("input", syncDefaultPolicySummary);
     syncDefaultPolicySummary();

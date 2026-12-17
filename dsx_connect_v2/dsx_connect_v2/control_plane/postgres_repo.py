@@ -530,6 +530,7 @@ class PostgresControlPlaneRepository(ControlPlaneRepository):
                 """
                 UPDATE cp_scopes
                 SET normalized_selector = %s,
+                    resource_selector = %s,
                     display_name = %s,
                     mode = %s,
                     enabled = %s,
@@ -543,6 +544,7 @@ class PostgresControlPlaneRepository(ControlPlaneRepository):
                 """,
                 (
                     selector,
+                    merged.resource_selector,
                     merged.display_name,
                     merged.mode,
                     merged.enabled,

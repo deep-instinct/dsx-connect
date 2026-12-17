@@ -23,6 +23,15 @@ class BaseConnectorConfig(BaseSettings):
     control_plane_auth: HttpAuthSettings | None = Field(
         default=None, description="Optional outbound DSX authentication; defaults to legacy enrollment token.",
     )
+    protection_restriction: str = Field(default="", description="Additional rsync-style protection restriction, relative to each protected scope; advertised to core.")
+
+    @field_validator("protection_restriction")
+    @classmethod
+    def validate_protection_restriction(cls, value):
+        from shared.connector_filters import ConnectorFilter
+        ConnectorFilter(value)
+        return value
+
     discovery_filter: str = Field(default="", description="Ordered rsync-style deployment discovery rules, one +/- rule per line.")
 
     @field_validator("discovery_filter")
@@ -49,10 +58,6 @@ class BaseConnectorConfig(BaseSettings):
     register_with_control_plane: bool = Field(
         default=False,
         description="Whether this connector should self-register with the DSX-Connect 2 control plane.",
-    )
-    dsx_connect_v2_url: Optional[HttpUrl] = Field(
-        default=None,
-        description="Optional DSX-Connect 2 base URL. Defaults to dsx_connect_url when control plane registration is enabled.",
     )
     integration_id: str = Field(
         default="",

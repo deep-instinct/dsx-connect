@@ -34,7 +34,7 @@ async def monitor_loop():
         async with httpx.AsyncClient(timeout=30, verify=config.ca_bundle or config.verify_tls) as api:
             async def call(method, path, payload=None):
                 headers = {"X-Enrollment-Token": connector._enrollment_token} if connector._enrollment_token else None
-                response = await api.request(method, connector.dsx_connect_v2_url + '/api/v1/' + path,
+                response = await api.request(method, connector.dsx_connect_url + '/api/v1/' + path,
                                              json=payload, headers=headers)
                 response.raise_for_status()
                 return response.json()

@@ -871,6 +871,15 @@ async def repo_check_handler() -> StatusResponse:
     Returns:
         bool: True if the repository connectivity OK, False otherwise.
     """
+    if not config.asset_bucket:
+        try:
+            aws_s3_client.buckets()
+            return StatusResponse(status=StatusResponseEnum.SUCCESS,
+                                  message="S3 bucket discovery connection successful", description="")
+        except Exception as exc:
+            dsx_logging.warning(f"S3 discovery connectivity check failed: {_redact_aws_secret_text(str(exc))}")
+            return StatusResponse(status=StatusResponseEnum.ERROR,
+                                  message="S3 bucket discovery connection failed", description="")
     if aws_s3_client.test_s3_connection(config.asset_bucket):
         return StatusResponse(
             status=StatusResponseEnum.SUCCESS,

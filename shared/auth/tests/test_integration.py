@@ -62,10 +62,11 @@ async def test_framework_uses_injected_auth_for_registration_heartbeat_and_jobs(
     monkeypatch.setenv("DSXCONNECT_ENROLLMENT_TOKEN", "must-not-leak")
     auth = HeaderAuthenticator("Authorization", SecretSource.literal("chosen-credential"), prefix="Bearer ")
     connector = DSXConnector(BaseConnectorConfig(register_with_core=False, register_with_control_plane=True,
-                                                dsx_connect_v2_url="http://dsx.example"), control_plane_auth=auth)
+                                                dsx_connect_url="http://dsx.example"), control_plane_auth=auth)
     calls = []
 
     def handle(request):
+        assert request.url.host == "dsx.example"
         assert request.headers["Authorization"] == "Bearer chosen-credential"
         assert "X-Enrollment-Token" not in request.headers
         calls.append(request)

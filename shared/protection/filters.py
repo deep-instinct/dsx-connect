@@ -1,8 +1,10 @@
-"""Rsync-style protection selection, with quarantine always excluded first."""
+"""Documented connector-style protection selection, with quarantine always excluded first."""
 from urllib.parse import unquote, urlsplit
 import re
 
-from shared.discovery.filters import DiscoveryFilter, normalize_path
+from shared.discovery.filters import normalize_path
+from shared.connector_filters import ConnectorFilter
+from shared.protection.quarantine import quarantine_relative_path
 
 
 def _path(value):
@@ -71,7 +73,7 @@ def quarantine_paths(policy):
             return
         value = target.get('path') or target.get('prefix') or target.get('target_path')
         if value:
-            _, path = _path(value)
+            path = quarantine_relative_path(value)
             if path:
                 paths.append(path)
     for section in ('malicious_verdict','non_compliance','not_scanned'):
@@ -86,26 +88,54 @@ def quarantine_paths(policy):
 class ProtectionFilter:
     def __init__(self, policy=None):
         self.policy = policy or {}
-        self.rules = DiscoveryFilter(self.policy.get('protection_filter') or '')
+        self.rules = ConnectorFilter(self.policy.get('protection_filter') or '')
         self.quarantine = quarantine_paths(self.policy)
 
     @property
     def has_rules(self):
         return bool(self.rules.rules)
 
+    def _outside_quarantine(self, path, repository_path=None, *, is_dir=False):
+        candidate = normalize_path(path)
+        # Matching paths are already relative to this protected asset, not to
+        # the repository or the source file's parent. Same-named folders deeper
+        # elsewhere are not this asset's quarantine destination.
+        return not any(candidate.startswith(target + '/') or (is_dir and candidate == target)
+                       for target in self.quarantine)
+
+    def allows_directory(self, path, *, repository_path=None):
+        return self._outside_quarantine(path, repository_path, is_dir=True)
+
     def allows(self, path, *, repository_path=None):
         path = normalize_path(path)
-        # Literal directory components, never substring/glob matching. This
-        # mandatory exclusion precedes user rules and cannot be re-included.
-        candidates = [path]
-        if repository_path:
-            _, full = _path(repository_path)
-            candidates.append(full)
-        for candidate in candidates:
-            parts = candidate.split('/')
-            for target in self.quarantine:
-                wanted = target.split('/')
-                for offset in range(len(parts)-len(wanted)):
-                    if parts[offset:offset+len(wanted)] == wanted:
-                        return False
-        return self.rules.allows(path,is_dir=False)
+        return self._outside_quarantine(path, repository_path) and self.rules.allows(path, is_dir=False)
+
+
+def resolve_selection_policy(integration_config=None, scope_policy=None):
+    """Resolve selection fields only; explicit empty rules override defaults."""
+    defaults = (integration_config or {}).get('policy') or {}
+    overrides = scope_policy or {}
+    return {key: overrides.get(key) if overrides.get(key) is not None else defaults.get(key)
+            for key in ('protection_filter', 'malicious_verdict', 'non_compliance',
+                        'not_scanned', 'remediation_plan_by_verdict')}
+
+
+class EffectiveSelection:
+    """Independent deployment restriction and protected-root-relative policy."""
+    def __init__(self, policy=None, restriction=''):
+        self.protection = ProtectionFilter(policy)
+        self.restriction = ConnectorFilter(restriction)
+
+    def allows(self, path, *, repository_path=None):
+        return (self.restriction.allows(path, is_dir=False)
+                and self.protection.allows(path, repository_path=repository_path))
+
+    def traverses(self, path, *, repository_path=None):
+        # Directory includes must not admit files directly, but must permit
+        # traversal for include-file / exclude-rest rule sets.
+        path = normalize_path(path)
+        if not self.restriction.allows(path, is_dir=True):
+            return False
+        if not self.protection.rules.allows(path, is_dir=True):
+            return False
+        return self.protection.allows_directory(path, repository_path=repository_path)

@@ -95,9 +95,9 @@ def test_operator_console_page_renders() -> None:
     assert 'id="policy-editor-drawer"' in response.text
     assert 'id="policy-editor-save"' in response.text
     assert 'id="policy-editor-cancel"' in response.text
-    assert "Malicious verdicts" in response.text
+    assert "Malicious detections take priority" in response.text
     assert "Detect Only" in response.text
-    assert "Quarantine Folder Path" in response.text
+    assert "Quarantine folder path" in response.text
     assert 'id="theme-mode"' not in response.text
     assert '<option value="operations">Operations</option>' not in response.text
     assert '<option value="security">Security Console</option>' not in response.text
@@ -1916,3 +1916,30 @@ def test_management_settings_are_explicitly_unavailable_without_postgres():
     assert client.put('/api/v1/ui/settings/management',json={'settings':{},'expected_revision':1}).status_code==409
     assert client.get('/api/v1/ui/dashboard/daily-aggregates').status_code==409
     assert client.get('/api/v1/ui/dashboard/daily-aggregates?days=9999').status_code==422
+
+
+def test_policy_assignments_are_searchable_and_paged_without_inline_payload() -> None:
+    app = create_app()
+    cp = app.state.control_plane_service
+    cp.create_integration(IntegrationCreate(integration_id='assignment-test', platform='gcs',
+        platform_key='assignment-test', display_name='Assignments Lab'))
+    for i in range(31):
+        cp.create_scope(ProtectedScopeCreate(scope_id=f'assignment-{i:02}',
+            integration_id='assignment-test', scope_type='path', resource_selector=f'bucket-{i:02}',
+            display_name=f'Asset {i:02}', mode='full_scan', enabled=i != 0, post_scan_policy={
+                'policy_id':'shared-profile', 'display_name':'Shared assignment profile', 'malicious_verdict':{'action':'detect_only'}}))
+    client = TestClient(app)
+    rows = client.get('/api/v1/ui/policies?include_assignments=false').json()['policies']
+    profile = next(row for row in rows if row['policy_id'] == 'shared-profile')
+    assert profile['assigned_assets'] == 31 and profile['assignments'] == []
+    assert profile['display_name'] == 'Shared assignment profile'
+    first = client.get('/api/v1/ui/policies/shared-profile/assignments?limit=25').json()
+    last = client.get('/api/v1/ui/policies/shared-profile/assignments?limit=25&offset=25').json()
+    assert first['total'] == last['total'] == 31
+    assert len(first['assignments']) == 25 and len(last['assignments']) == 6
+    assert not set(row['scope_id'] for row in first['assignments']) & set(row['scope_id'] for row in last['assignments'])
+    assert first['assignments'][0]['enabled'] is False
+    found = client.get('/api/v1/ui/policies/shared-profile/assignments', params={'query':'Asset 30'}).json()
+    assert found['total'] == 1 and found['assignments'][0]['scope_id'] == 'assignment-30'
+    assert client.get('/api/v1/ui/policies/shared-profile/assignments?query=missing').json()['total'] == 0
+    assert client.get('/api/v1/ui/policies/shared-profile/assignments?limit=101').status_code == 422

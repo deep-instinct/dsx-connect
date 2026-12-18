@@ -110,11 +110,18 @@ workers:
         cpu: '1'
         memory: 1Gi
         ephemeral-storage: 2Gi
+    # Tuned 2026-12-18 via gateway benchmark (500-file corpus, shared DSXA):
+    # 8/8/8 -> ~18 files/s vs 1/1/1 -> ~10 files/s; 16/16/8 regressed to ~16
+    # (shared DSXA saturates; per-item dsxa_elapsed 310->463ms).
     args:
     - --prefetch-count
-    - '1'
+    - '8'
+    - --scan-batch-window-size
+    - '8'
+    - --scan-batch-window-wait-seconds
+    - '0.05'
     - --scan-batch-concurrency
-    - '1'
+    - '8'
   policy:
     enabled: true
     replicaCount: 1

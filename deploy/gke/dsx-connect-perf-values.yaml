@@ -3,8 +3,17 @@
 image:
   repository: gcr.io/se-project-388112/dsx-connect
   tag: lab-20261217-scope-narrow1
+gateway:
+  uploadCache:
+    # Shared NFS claim so API and scan workers see the same cached uploads.
+    # Uploads land under <claim>/uploads on the dsx-nfs-lab export.
+    enabled: true
+    existingClaim: dsx-nfs-lab
+    mountPath: /tmp/dsx-connect-v2-gateway
 env:
   DSX_CONNECT_V2_POSTGRES__AUTO_APPLY_SCHEMA: 'true'
+  DSX_CONNECT_V2_POSTGRES__URL: postgresql://dsx:dsx@dsx-connect-postgres:5432/dsx_connect_2
+  DSX_CONNECT_V2_RABBITMQ__URL: amqp://dsx:dsx@dsx-connect-rabbitmq:5672/%2F
   DSX_CONNECT_V2_READERS__DEFAULT_STRATEGY: native
   DSX_CONNECT_V2_SCANNER__BASE_URL: http://dsxa-scanner.dsx-connect-demo.svc.cluster.local:5000
   DSX_CONNECT_V2_SCANNER__MODE: dsxa

@@ -659,3 +659,41 @@ The relay already enables PostgreSQL notifications automatically; a live
 `LISTEN dsx_ng_outbox` session was verified. Five seconds is its fallback sweep
 interval, not a fixed delay for every job. Listener reconnection remains a
 hardening item.
+
+## Namespaces — demo and perf (December 18, 2026)
+
+`dsx-connect-bench` was renamed to **`dsx-connect-demo`** (namespace rename =
+recreate; Postgres started fresh, connectors re-registered). Public IPs
+136.23.74.73 / 35.199.53.28 and private 10.150.0.9 were re-bound to the demo
+namespace services; console and DSXA HTTPS URLs are unchanged.
+
+**`dsx-connect-demo`** — the demo/dev environment. Internet-exposed via the
+Caddy TLS proxies (`deploy/gke/tls/proxies.yaml`) and `public-services.yaml` /
+`*-private-service.yaml`. Helm releases: `dsx-connect`, `aws`, `azure`,
+`filesystem`, `gcs`, `sharepoint` using the existing `*-bench-values.yaml`
+files. Owns its own `dsxa-scanner` deployment (not helm-managed; recreated
+from live spec) and the `dsx-nfs-lab` PV/PVC pair.
+
+**`dsx-connect-perf`** — internal-only performance/benchmark namespace. Same
+six helm releases with fresh PVCs; no LoadBalancer services and no TLS
+proxies (the public/private IPs are pinned to demo). Access via
+`kubectl port-forward svc/dsx-connect-api 8091:8091`. Workers use
+`deploy/gke/dsx-connect-perf-values.yaml`, which points
+`DSX_CONNECT_V2_SCANNER__BASE_URL` at the shared DSXA in `dsx-connect-demo`
+(`dsxa-scanner.dsx-connect-demo.svc.cluster.local:5000`). Connectors reuse the
+`*-bench-values.yaml` files unchanged.
+
+Perf caveats:
+
+- Same backing resources as demo: the Azure connector consumes the same Event
+  Grid queues (competing consumers split events), filesystem sees the same
+  NFS export, GCS/AWS/SharePoint point at the same tenants. Use dedicated
+  test data (bucket prefixes, NFS subdirs, or file-gateway uploads) for
+  clean benchmarks.
+- Shared DSXA means scanner saturation is a shared resource; deploy a second
+  `dsxa-scanner` in perf if scanner isolation is needed.
+- GCS Workload Identity: `dsx-gcs-connector` GSA trusts
+  `serviceAccount:se-project-388112.svc.id.goog[dsx-connect-perf/gcs-connector]`
+  (and `dsx-connect-demo/gcs-connector`).
+- NFS PVs are per-namespace (`dsx-nfs-lab`, `dsx-nfs-lab-demo`,
+  `dsx-nfs-lab-perf`) all pointing at the same 10.150.0.42 export.

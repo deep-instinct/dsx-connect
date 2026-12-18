@@ -186,7 +186,7 @@ insights:
   enabled: true
   image:
     repository: gcr.io/se-project-388112/dsx-insights
-    tag: lab-20261218
+    tag: lab-20261218-jobdetail
   envSecretRefs:
     - dsx-insights-env
   resources:

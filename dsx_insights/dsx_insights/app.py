@@ -61,6 +61,16 @@ def _build_mcp():
         return tools.queue_depths()
 
     @mcp.tool()
+    def recent_jobs(hours: int = 24, limit: int = 20) -> dict:
+        """Recent batch jobs with pipeline seconds, files/s, and item state counts."""
+        return tools.recent_jobs(hours=hours, limit=limit)
+
+    @mcp.tool()
+    def job_detail(job_id: str) -> dict:
+        """Per-job evidence: item states, verdicts, file types, and stage latency distributions."""
+        return tools.job_detail(job_id)
+
+    @mcp.tool()
     def worker_status() -> dict:
         """Management-worker heartbeats and their last-seen timestamps."""
         return tools.worker_heartbeats()
@@ -148,6 +158,19 @@ def get_latency(
     integration_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     return tools.latency(days=days, integration_id=integration_id)
+
+
+@app.get("/insights/jobs", dependencies=[Depends(require_auth)])
+def get_recent_jobs(
+    hours: int = Query(default=24, ge=1, le=24 * settings.max_window_days),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> dict[str, Any]:
+    return tools.recent_jobs(hours=hours, limit=limit)
+
+
+@app.get("/insights/jobs/{job_id}", dependencies=[Depends(require_auth)])
+def get_job_detail(job_id: str) -> dict[str, Any]:
+    return tools.job_detail(job_id)
 
 
 @app.get("/insights/workers", dependencies=[Depends(require_auth)])

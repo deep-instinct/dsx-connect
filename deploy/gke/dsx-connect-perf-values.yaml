@@ -166,3 +166,17 @@ workers:
     args:
     - --prefetch-count
     - '1'
+insights:
+  enabled: true
+  image:
+    repository: gcr.io/se-project-388112/dsx-insights
+    tag: lab-20261218
+  envSecretRefs:
+    - dsx-insights-env
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

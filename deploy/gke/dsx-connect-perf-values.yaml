@@ -2,7 +2,7 @@
 # Scanner points at the shared DSXA in dsx-connect-demo. Connectors reuse the *-bench-values.yaml files.
 image:
   repository: gcr.io/se-project-388112/dsx-connect
-  tag: lab-20261217-scope-narrow1
+  tag: lab-20261218-reconcile
 gateway:
   uploadCache:
     # Shared NFS claim so API and scan workers see the same cached uploads.

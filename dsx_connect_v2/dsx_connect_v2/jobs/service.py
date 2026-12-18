@@ -646,6 +646,34 @@ class JobService:
             self.repo.update_job_state(job.job_id, state="publish_pending", error={"code": "scan_only_batch_replay"})
         return replayed
 
+    _NONTERMINAL_JOB_STATES = ("accepted", "publish_pending", "queued", "running")
+
+    def reconcile_stale_jobs(self, *, stale_after_seconds: float = 30.0, limit: int = 100) -> int:
+        """Refresh parent state for non-terminal jobs whose job row is stale.
+
+        Scan-only completions deliberately defer parent refresh (per-item
+        summarize+update is too expensive at batch scale), so a job can sit
+        in a non-terminal state after all items finish until something reads
+        progress. This sweep is the backstop: periodically recompute state
+        for jobs that have gone quiet, so they reach a terminal state even
+        when nobody is polling.
+        """
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_after_seconds)
+        refreshed = 0
+        seen: set[str] = set()
+        for state in self._NONTERMINAL_JOB_STATES:
+            for job in self.repo.list_jobs(state=state, limit=limit):
+                if job.job_id in seen:
+                    continue
+                seen.add(job.job_id)
+                if refreshed >= limit:
+                    return refreshed
+                if job.updated_at is not None and job.updated_at >= cutoff:
+                    continue
+                self._refresh_parent_job_state(job.job_id)
+                refreshed += 1
+        return refreshed
+
     def _build_dianna_analysis_requested(
         self,
         *,

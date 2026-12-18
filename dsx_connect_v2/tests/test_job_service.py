@@ -1826,6 +1826,58 @@ def test_complete_scan_only_defers_parent_refresh_until_progress_poll() -> None:
     assert repo.job_state_updates == 1
 
 
+def test_reconcile_stale_jobs_completes_unpolled_scan_only_job() -> None:
+    repo = CountingJobRepository()
+    bus = InMemoryJobBus()
+    service = JobService(repo=repo, bus=bus)
+    created = asyncio.run(
+        service.submit_batch_job(
+            BatchJobSubmitRequest(
+                items=[
+                    {
+                        "object_identity": "/finance/a.pdf",
+                        "payload": {"scanOnly": True},
+                    }
+                ]
+            )
+        )
+    )
+    item = service.list_job_items(job_id=created.job.job_id)[0]
+    service.complete_scan_only(
+        item.job_item_id,
+        StageUpdateRequest(state="completed", result={"verdict": "Benign", "scanGuid": "scan-1"}),
+    )
+    assert repo.get_job(created.job.job_id).state == "queued"
+
+    refreshed = service.reconcile_stale_jobs(stale_after_seconds=0)
+
+    assert refreshed == 1
+    assert repo.get_job(created.job.job_id).state == "completed"
+    # Terminal jobs are not re-refreshed on subsequent sweeps.
+    assert service.reconcile_stale_jobs(stale_after_seconds=0) == 0
+
+
+def test_reconcile_stale_jobs_skips_fresh_jobs() -> None:
+    repo = CountingJobRepository()
+    bus = InMemoryJobBus()
+    service = JobService(repo=repo, bus=bus)
+    created = asyncio.run(
+        service.submit_batch_job(
+            BatchJobSubmitRequest(
+                items=[
+                    {
+                        "object_identity": "/finance/a.pdf",
+                        "payload": {"scanOnly": True},
+                    }
+                ]
+            )
+        )
+    )
+
+    assert service.reconcile_stale_jobs(stale_after_seconds=3600) == 0
+    assert repo.get_job(created.job.job_id).state == "queued"
+
+
 def test_complete_scan_only_bulk_uses_single_bulk_stage_update() -> None:
     repo = CountingJobRepository()
     bus = InMemoryJobBus()

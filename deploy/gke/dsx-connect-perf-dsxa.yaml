@@ -1,0 +1,65 @@
+# Independent benchmark DSXA for dsx-connect-perf.
+# Cloned from the demo dsxa-scanner deployment (same image + env secret) so
+# perf benchmarks do not contend with the shared demo scanner. The env secret
+# (dsxa-scanner-env) must be copied into this namespace first:
+#   kubectl -n dsx-connect-demo get secret dsxa-scanner-env -o yaml \
+#     | sed 's/namespace: dsx-connect-demo/namespace: dsx-connect-perf/' \
+#     | kubectl apply -f -
+# SCANNER_ID is shared with the demo appliance (109); fine for scan-only
+# benchmarks, do not use this instance for connector enrollment.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dsxa-scanner
+  namespace: dsx-connect-perf
+spec:
+  selector:
+    app.kubernetes.io/name: dsxa-scanner
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dsxa-scanner
+  namespace: dsx-connect-perf
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dsxa-scanner
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dsxa-scanner
+    spec:
+      containers:
+        - name: dsxa-scanner
+          image: dsxconnect/dpa-rocky9:4.2.0.2176
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: dsxa-scanner-env
+          ports:
+            - name: http
+              containerPort: 5000
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          securityContext:
+            capabilities:
+              drop: ["NET_RAW"]
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - key: kubernetes.io/arch
+          operator: Equal
+          value: amd64
+          effect: NoSchedule

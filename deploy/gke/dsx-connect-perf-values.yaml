@@ -15,7 +15,9 @@ env:
   DSX_CONNECT_V2_POSTGRES__URL: postgresql://dsx:dsx@dsx-connect-postgres:5432/dsx_connect_2
   DSX_CONNECT_V2_RABBITMQ__URL: amqp://dsx:dsx@dsx-connect-rabbitmq:5672/%2F
   DSX_CONNECT_V2_READERS__DEFAULT_STRATEGY: proxy
-  DSX_CONNECT_V2_SCANNER__BASE_URL: http://dsxa-scanner.dsx-connect-demo.svc.cluster.local:5000
+  # Dedicated benchmark DSXA in this namespace (deploy/gke/dsx-connect-perf-dsxa.yaml)
+  # so perf runs do not contend with the shared demo scanner.
+  DSX_CONNECT_V2_SCANNER__BASE_URL: http://dsxa-scanner.dsx-connect-perf.svc.cluster.local:5000
   DSX_CONNECT_V2_SCANNER__MODE: dsxa
   DSX_CONNECT_V2__CONTROL_PLANE_BACKEND: postgres
   DSX_CONNECT_V2__ENVIRONMENT: gke-perf
@@ -100,7 +102,10 @@ workers:
         ephemeral-storage: 2Gi
   scan:
     enabled: true
-    replicaCount: 1
+    # 2 replicas was the best GCS-corpus result (20.2 files/s vs ~17.7 at 1
+    # replica, same 8/8/8 per-pod tuning). RabbitMQ competing consumers split
+    # items cleanly across pods.
+    replicaCount: 2
     resources:
       requests:
         cpu: 100m

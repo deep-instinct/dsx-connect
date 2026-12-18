@@ -48,6 +48,44 @@ To change the allowed public source, update the GCP allow rule and both Caddy
 remote_ip matchers/ConfigMaps, then restart the proxies. Do not widen only the
 Service source range and assume it controls HTTPS separately from port 80.
 
+## Troubleshooting: "HTTPS suddenly stopped working"
+
+Symptom observed 2026-12-18: `https://dsx-connect.136.23.74.73.nip.io/` timed
+out at TCP level while `http://136.23.74.73/` still returned 200 and all pods,
+Services, NEG endpoints, nodePorts, and health checks were healthy.
+
+Cause: **not an outage — the source IP was not allowlisted.** Port 443 is
+deliberately restricted to 35.146.207.39/32 (office) by
+`dsx-tls-allow-office` (priority 800) / `dsx-tls-deny-other-sources` (priority
+900). GCP firewall DENY drops packets, so a non-allowlisted client sees a TCP
+**timeout**, never a RST, 403, or TLS error. The same rules cover the DSXA VIP
+(35.199.53.28), which additionally allows the Windows VM egress IP
+34.45.24.180/32.
+
+Diagnosis checklist (in order):
+
+1. `curl -v https://<host>/` — timeout on connect = firewall drop (expected for
+   non-allowlisted IPs). Port 80 answering 200/404 confirms the LB and Caddy
+   are alive.
+2. `curl ifconfig.me` (or equivalent) from the client — compare against
+   `gcloud compute firewall-rules describe dsx-tls-allow-office` source range.
+   Office/VPN IP changes are the usual cause; home IPs and CGNAT will never
+   match.
+3. From inside the cluster, verify the data path is healthy:
+   `kubectl port-forward svc/<proxy-svc> 8443:443` then
+   `curl -k --resolve <host>:8443:127.0.0.1 https://<host>:8443/` — a 403 means
+   Caddy's remote_ip ACL is working (traffic reached the proxy).
+4. Only if steps 1–3 show the LB itself is wedged (e.g., 443 times out *from an
+   allowlisted IP*): deleting and re-applying the `LoadBalancer` Service forces
+   GKE to rebuild NEG/forwarding-rule plumbing. The static `loadBalancerIP`
+   keeps the same VIP; both ports blip for ~1–2 minutes. On 2026-12-18 this was
+   tried for the console service and reproduced identical (working) state —
+   confirming the firewall, not the LB, was the cause.
+
+Note: `deploy/gke/tls/*.yaml` manifests target namespace `dsx-connect-bench`,
+but the live proxies and public Services currently run in `dsx-connect-demo`.
+Re-apply manifests with the correct namespace or reconcile before reuse.
+
 ## Verified December 16, 2026
 
 Both production certificates validate against a current public CA bundle. Console

@@ -102,10 +102,10 @@ workers:
         ephemeral-storage: 2Gi
   scan:
     enabled: true
-    # 2 replicas was the best GCS-corpus result (20.2 files/s vs ~17.7 at 1
-    # replica, same 8/8/8 per-pod tuning). RabbitMQ competing consumers split
-    # items cleanly across pods.
-    replicaCount: 2
+    # Replica sweep on dedicated DSXA (4CPU/8Gi) + GCS connector 4CPU:
+    # 2rep=37.8, 4rep=47.8, 6rep=47.3 files/s — plateau ~48; extra replicas
+    # only add latency (dsxa p50 381->667ms). 4 replicas is the sweet spot.
+    replicaCount: 4
     resources:
       requests:
         cpu: 100m

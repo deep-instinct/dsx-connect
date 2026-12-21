@@ -1,0 +1,31 @@
+# RBAC for the chaos bot: it must list/delete pods in dsx-connect-perf to
+# inject failures. No other permissions.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chaos-bot
+  namespace: dsx-connect-perf
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: chaos-bot
+  namespace: dsx-connect-perf
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: chaos-bot
+  namespace: dsx-connect-perf
+subjects:
+  - kind: ServiceAccount
+    name: chaos-bot
+    namespace: dsx-connect-perf
+roleRef:
+  kind: Role
+  name: chaos-bot
+  apiGroup: rbac.authorization.k8s.io

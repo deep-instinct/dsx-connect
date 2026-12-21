@@ -1,0 +1,121 @@
+# Dependabot — automated vulnerability + version updates ("applied solutions").
+# OSV-Scanner (vulnerability-scan.yml) is the warning layer; these PRs are the fix layer.
+version: 2
+updates:
+  # Python — core service
+  - package-ecosystem: pip
+    directory: /dsx_connect_v2
+    schedule:
+      interval: weekly
+    groups:
+      python-minor:
+        update-types: [minor, patch]
+
+  # Python — shared libs
+  - package-ecosystem: pip
+    directory: /shared
+    schedule:
+      interval: weekly
+    groups:
+      python-minor:
+        update-types: [minor, patch]
+
+  # Python — insights service
+  - package-ecosystem: pip
+    directory: /dsx_insights
+    schedule:
+      interval: weekly
+    groups:
+      python-minor:
+        update-types: [minor, patch]
+
+  # Python — connectors (each has its own requirements.txt)
+  - package-ecosystem: pip
+    directory: /connectors/aws_s3
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/azure_blob_storage
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/filesystem
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/google_cloud_storage
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/jira
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/m365_mail
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/onedrive
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/salesforce
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /connectors/sharepoint
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+
+  # Python — misc packages
+  - package-ecosystem: pip
+    directory: /dsx_connect_v1
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /dsx_transfer
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /dsxa_sdk_py
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+  - package-ecosystem: pip
+    directory: /sample_collector_app
+    schedule: { interval: weekly }
+    groups:
+      python-minor: { update-types: [minor, patch] }
+
+  # npm — JS SDK + desktop apps
+  - package-ecosystem: npm
+    directory: /dsxa_sdk_js
+    schedule: { interval: weekly }
+    groups:
+      npm-minor: { update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /dsx_file_gateway_desktop
+    schedule: { interval: weekly }
+    groups:
+      npm-minor: { update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /dsx_connect_v1/desktop
+    schedule: { interval: weekly }
+    groups:
+      npm-minor: { update-types: [minor, patch] }
+
+  # GitHub Actions versions themselves
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }

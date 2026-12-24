@@ -194,19 +194,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download macOS Intel artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-transfer-desktop-macos-x64
           path: dist/release
 
       - name: Download macOS Apple Silicon artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-transfer-desktop-macos-arm64
           path: dist/release
 
       - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-transfer-desktop-windows
           path: dist/release

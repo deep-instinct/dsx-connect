@@ -283,37 +283,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download macOS Intel no-python artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-connect-desktop-macos-x64-no-python
           path: dist/release
 
       - name: Download macOS Intel full artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-connect-desktop-macos-x64-full
           path: dist/release
 
       - name: Download macOS Apple Silicon no-python artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-connect-desktop-macos-arm64-no-python
           path: dist/release
 
       - name: Download macOS Apple Silicon full artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-connect-desktop-macos-arm64-full
           path: dist/release
 
       - name: Download Linux artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-connect-desktop-linux
           path: dist/release
 
       - name: Download Windows artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-connect-desktop-windows
           path: dist/release

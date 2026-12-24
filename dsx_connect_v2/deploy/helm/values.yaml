@@ -239,3 +239,30 @@ workers:
     command: ["python", "-m", "dsx_connect_v2.workers.dianna_worker"]
     # Common tuning: ["--prefetch-count", "5"]
     args: []
+
+# DSX-Insights: optional read-only diagnostics/observability service.
+# Serves a REST evidence API and an MCP streamable-HTTP endpoint over the
+# control-plane data (Postgres aggregates, RabbitMQ management API,
+# Kubernetes helm revision secrets). See docs/architecture-vnext/design/dsx-insights.md.
+insights:
+  enabled: false
+  image:
+    # Separate image from the main chart image; build from dsx_insights/.
+    repository: ""
+    # Empty tag means use Chart.appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    port: 8095
+  resources: {}
+  # Secrets referenced via envFrom; expected to define DSX_INSIGHTS__* vars
+  # (postgres_url, rabbitmq_mgmt_url/user/password, auth_token).
+  envSecretRefs: []
+  # Extra plain DSX_INSIGHTS__* env vars.
+  env: {}
+  serviceAccount:
+    # Creates a ServiceAccount plus a namespace-scoped Role allowing reads of
+    # secrets (helm release history) and pods (component status) for the
+    # config_changes/worker_status tools.
+    create: true

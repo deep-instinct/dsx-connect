@@ -56,3 +56,7 @@ shared/deploy/certs/*.key
 
 # Private local planning material; excluded from publication
 /internal/
+
+# Local virtualenv for dsx_insights prototype
+/.venv-insights/
+/.venv/

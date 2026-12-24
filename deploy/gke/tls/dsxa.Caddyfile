@@ -17,7 +17,7 @@ https://dsxa.35.199.53.28.nip.io {
             disable_tlsalpn_challenge
         }
     }
-    @approved remote_ip 35.146.207.39/32 34.45.24.180/32
+    @approved remote_ip 35.146.207.39/32 34.45.24.180/32 132.147.145.244/32
     handle @approved {
         reverse_proxy dsxa-scanner:5000
     }

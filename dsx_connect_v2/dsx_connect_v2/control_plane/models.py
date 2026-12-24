@@ -173,6 +173,7 @@ class ProtectedScopeCreate(ProtectedScopeBase):
 
 
 class ProtectedScopeUpdate(BaseModel):
+    resource_selector: str | None = Field(default=None, min_length=1)
     display_name: str | None = None
     mode: ScopeMode | None = None
     enabled: bool | None = None

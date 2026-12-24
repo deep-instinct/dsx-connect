@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import re
@@ -10,7 +9,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field
-from starlette.concurrency import run_in_threadpool
 
 from dsx_connect_v2.api.dependencies import get_control_plane_service
 from dsx_connect_v2.api.job_service_dependencies import get_job_service
@@ -580,7 +578,7 @@ async def submit_file_transfer(
         },
         items=items,
     )
-    batch = await run_in_threadpool(lambda: asyncio.run(job_service.submit_batch_job(request)))
+    batch = await job_service.submit_batch_job(request)
     return GatewayTransferResponse(
         transfer_id=transfer_id,
         job_id=batch.job.job_id,

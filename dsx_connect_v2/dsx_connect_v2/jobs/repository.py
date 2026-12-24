@@ -4,6 +4,10 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any
 import uuid
+import hashlib
+import threading
+from contextlib import contextmanager
+from fastapi import HTTPException
 
 from dsx_connect_v2.jobs.models import (
     ContentSource,
@@ -25,8 +29,62 @@ def utcnow() -> datetime:
 
 
 class JobRepository(ABC):
-    def dashboard_stages(self, since: datetime):
+    def scan_worker_timing_summary(self, start: datetime, end: datetime, integration_id: str | None, bucket: str):
+        return self.scan_timing_summary(start, end, integration_id, bucket, "scan_worker")
+
+    def scan_timing_summary(self, start: datetime, end: datetime, integration_id: str | None, bucket: str, metric: str):
+        from collections import defaultdict
+        from dsx_connect_v2.jobs.dashboard import _duration_seconds, _latency_summary
+
+        samples = defaultdict(list)
+        for row in self.dashboard_stages(start, integration_id):
+            scan = row.get("scan_stage") or {}
+            raw = scan.get("completed_at")
+            if scan.get("state") != "completed" or not raw:
+                continue
+            at = raw if isinstance(raw, datetime) else datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if not start <= at <= end:
+                continue
+            metadata = scan.get("metadata") or {}
+            if metric == "dsxa":
+                seconds = _duration_seconds((scan.get("result") or {}).get("scan_duration_in_microseconds"), 1_000_000)
+                if seconds is None:
+                    seconds = _duration_seconds(metadata.get("scannerEngineElapsedMs"), 1000)
+            else:
+                seconds = _duration_seconds(metadata.get("workerElapsedMs"), 1000)
+                if seconds is None:
+                    seconds = _duration_seconds(metadata.get("requestElapsedMs"), 1000)
+            if seconds is not None:
+                at = at.astimezone(timezone.utc)
+                at = at.replace(minute=0, second=0, microsecond=0) if bucket == "hour" else at.replace(hour=0, minute=0, second=0, microsecond=0)
+                samples[at].append(seconds)
+        return [{"at": at, **_latency_summary(values, include_tail=True)} for at, values in samples.items()] + [
+            {"at": None, **_latency_summary([value for values in samples.values() for value in values], include_tail=True)},
+        ]
+
+    def dashboard_revision(self, since: datetime, integration_id: str | None = None) -> str:
+        """Fingerprint persisted history without decoding stage payloads."""
+        raise NotImplementedError
+
+    def scan_result_revisions(self, job_ids: list[str]) -> dict[str, str]:
+        """Return item revisions without loading scan result payloads."""
+        raise NotImplementedError
+
+    def dashboard_stages(self, since: datetime, integration_id: str | None = None):
         """Yield persisted stages for historical dashboard aggregation."""
+        raise NotImplementedError
+
+    def dashboard_jobs(self, since: datetime, end: datetime, integration_id: str | None = None):
+        """Yield operational jobs that reached a terminal state in the dashboard window."""
+        raise NotImplementedError
+
+    def has_active_scope_scan(self, scope_id: str) -> bool:
+        raise NotImplementedError
+
+    def scope_scan_guard(self, scope_id: str):
+        raise NotImplementedError
+
+    def claim_protection_job(self, job_id: str, expected: str, state: str) -> bool:
         raise NotImplementedError
 
     @abstractmethod
@@ -64,6 +122,10 @@ class JobRepository(ABC):
 
     @abstractmethod
     def list_job_items(self, *, job_id: str, state: str | None = None, limit: int = 1000) -> list[JobItemRecord]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def has_pending_publish_error(self, job_id: str) -> bool:
         raise NotImplementedError
 
     @abstractmethod
@@ -197,21 +259,83 @@ class JobRepository(ABC):
 
 
 class InMemoryJobRepository(JobRepository):
-    def dashboard_stages(self, since: datetime):
+    def dashboard_revision(self, since: datetime, integration_id: str | None = None) -> str:
+        selected = {job.job_id: job for job in self._jobs.values()
+                    if job.job_type != "protection.bulk"
+                    and (integration_id is None or job.integration_id == integration_id)}
+        digest = hashlib.sha256()
+        for job_id, job in sorted(selected.items()):
+            digest.update(job.model_dump_json().encode())
+        for item_id, item in sorted(self._job_items.items()):
+            if item.job_id in selected and (item.updated_at >= since or item.completed_at is None):
+                digest.update(item.model_dump_json().encode())
+        return digest.hexdigest()
+
+    def scan_result_revisions(self, job_ids: list[str]) -> dict[str, str]:
+        selected = set(job_ids)
+        hashes = {job_id: hashlib.sha256() for job_id in selected}
+        for item_id, item in sorted(self._job_items.items()):
+            if item.job_id in selected:
+                hashes[item.job_id].update(item.model_dump_json().encode())
+        return {job_id: digest.hexdigest() for job_id, digest in hashes.items()}
+
+    def dashboard_jobs(self, since: datetime, end: datetime, integration_id: str | None = None):
+        for job in self._jobs.values():
+            if (job.job_type != "protection.bulk" and job.completed_at
+                and since <= job.completed_at <= end
+                and (integration_id is None or job.integration_id == integration_id)):
+                yield job
+
+    def dashboard_stages(self, since: datetime, integration_id: str | None = None):
         for item in self._job_items.values():
+            job = self._jobs.get(item.job_id)
+            if job is not None and job.job_type == "protection.bulk":
+                continue
+            if integration_id is not None and (job is None or job.integration_id != integration_id):
+                continue
             if item.updated_at >= since or item.completed_at is None:
                 yield {
                     **{name: getattr(item, name).model_dump(mode="json") for name in ("scan_stage", "policy_stage", "remediation_stage")},
+                    "integration_id": job.integration_id if job else None,
+                    "job_id": item.job_id,
+                    "job_item_id": item.job_item_id,
+                    "object_identity": item.object_identity,
                     "created_at": item.created_at.isoformat(),
                     "completed_at": item.completed_at.isoformat() if item.completed_at else None,
                     "state": item.state,
                 }
 
     def __init__(self) -> None:
+        self._protection_lock = threading.Lock()
+        self._scope_scan_locks = {}
         self._jobs: dict[str, JobRecord] = {}
         self._job_items: dict[str, JobItemRecord] = {}
         self._outbox: dict[str, OutboxRecord] = {}
         self._scan_leases: dict[str, tuple[str, datetime]] = {}
+
+    def has_active_scope_scan(self, scope_id: str) -> bool:
+        return any(job.scope_id == scope_id and job.job_type.startswith("scan") and job.state not in {"completed", "failed", "cancelled"} for job in self._jobs.values())
+
+    @contextmanager
+    def scope_scan_guard(self, scope_id: str):
+        with self._protection_lock:
+            lock = self._scope_scan_locks.setdefault(scope_id, threading.Lock())
+        if not lock.acquire(blocking=False):
+            raise HTTPException(409, {"code": "scope_scan_active", "message": "A scan is already starting for this scope"})
+        try:
+            if self.has_active_scope_scan(scope_id):
+                raise HTTPException(409, {"code": "scope_scan_active", "message": "A scan is already active for this scope"})
+            yield
+        finally:
+            lock.release()
+
+    def claim_protection_job(self, job_id: str, expected: str, state: str) -> bool:
+        with self._protection_lock:
+            job = self.get_job(job_id)
+            if not job or job.job_type != "protection.bulk" or job.state != expected:
+                return False
+            self.update_job_state(job_id, state=state)
+            return True
 
     def list_jobs(
         self,
@@ -271,6 +395,12 @@ class InMemoryJobRepository(JobRepository):
             rows = [row for row in rows if row.state == state]
         rows.sort(key=lambda row: row.item_index)
         return rows[:limit]
+
+    def has_pending_publish_error(self, job_id: str) -> bool:
+        return any(
+            item.job_id == job_id and item.state == "publish_pending" and bool(item.error)
+            for item in self._job_items.values()
+        )
 
     def get_job_item(self, job_item_id: str) -> JobItemRecord | None:
         return self._job_items.get(job_item_id)
@@ -402,7 +532,9 @@ class InMemoryJobRepository(JobRepository):
 
     def summarize_job_items(self, job_id: str) -> JobItemSummary:
         summary = JobItemSummary()
-        for row in self.list_job_items(job_id=job_id):
+        for row in self._job_items.values():
+            if row.job_id != job_id:
+                continue
             summary.total += 1
             if row.state == "accepted":
                 summary.accepted += 1

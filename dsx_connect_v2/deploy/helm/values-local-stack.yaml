@@ -24,6 +24,8 @@ rabbitmq:
     enabled: false
 
 workers:
+  management:
+    enabled: true
   relay:
     enabled: true
   scan:

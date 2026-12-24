@@ -53,3 +53,10 @@ shared/deploy/certs/*.key
 /site/
 /.tmp-*.yaml
 /connectors/jira/data/
+
+# Private local planning material; excluded from publication
+/internal/
+
+# Local virtualenv for dsx_insights prototype
+/.venv-insights/
+/.venv/

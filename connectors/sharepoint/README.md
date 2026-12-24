@@ -180,3 +180,51 @@ Other invoke options:
 * build - (runs bump, clean, prepare) and builds a Docker image tagged as sharepoint-connector:<version> from the prepared dist folder if it doesn’t already exist.
 * push - (runs build) tags the Docker image with the repository username (dsxconnect/<name>:<version>) and pushes it to Docker Hub.
 * release - executes the full release cycle by running the following tasks in order: bump, clean, prepare, build, and push.
+
+## DSX-Connect 2 inventory and scope scans
+
+SharePoint and OneDrive remain separate connectors, deployment images, credentials,
+and platform identities. Their v2 handlers share `shared/graph/drive_inventory.py`.
+
+- `type=folder&source=configured_asset` returns the configured root; root access is
+  not verified by this request (drive resolution still requires Graph access).
+- `source=all` verifies the root and enumerates it plus its immediate folders.
+  `source=inventory_enumeration` returns only those immediate folders.
+- Older v2 control planes may request `type=bucket`; this is accepted as a
+  compatibility alias, and responses still report `asset_type=folder`.
+- Discovery follows Graph pagination and supports name prefix, suffix, and contains
+  filters. Cursors are authenticated and bound to the tenant, drive, root and filters.
+- The object-listing endpoint recursively enumerates files within a selected scope,
+  applies the connector file filter, and returns item IDs for the existing proxy reader.
+  Remote shortcuts and deleted items are excluded. Empty pages may have a next cursor.
+- Canonical selectors contain the connector platform, tenant, drive ID and path,
+  keeping equal folder names in different drives distinct. Existing drive-relative
+  paths remain accepted when they are inside the configured root.
+
+This is inventory **within one configured drive**, not tenant-wide discovery of
+SharePoint sites/libraries or OneDrive users. SharePoint REST/list mode remains a
+legacy path and returns unsupported for these v2 handlers. Graph children traversal
+is not a point-in-time snapshot; concurrent repository changes may require a rescan.
+Monitoring and remediation still need live v2 validation before production use.
+
+See `deploy/helm/examples/values-v2.yaml` for separate v2 registration settings.
+Build an image from the updated source before using that example; the existing chart
+version alone does not establish that an older published image has these handlers.
+Console users and integration-scoped RBAC are not implemented by this change.
+
+## Shared authentication
+
+Repository authentication is supplied by the [shared authentication package](../../shared/auth/README.md).
+The common `DSXCONNECTOR_REPOSITORY_AUTH__*` settings support client-secret
+references, certificates, workload federation and managed identity. Existing
+provider-specific tenant/client/secret settings remain compatible. Repository
+clients can also receive a `TokenProvider` directly for composition or testing.
+
+DSX registration, heartbeats and scan submission use a separately configured
+`DSXCONNECTOR_CONTROL_PLANE_AUTH__*` authenticator. Selecting an outbound scheme
+requires matching support on the DSX server. This does not configure tenant trust,
+server-side Entra validation, or permissions automatically.
+
+## Deployment discovery filters
+
+In rebuilt images containing the shared matcher, configure `DSXCONNECTOR_DISCOVERY_FILTER` with ordered rsync-style rules. Paths use the actual site URL path followed by the Graph library name (for example `sites/SupportCases/Documents`), not the friendly site label. Tenant mode skips excluded sites before listing libraries. Discovery selection does not change permissions, existing protection, enumeration, or monitoring. See [Discovery filters](../../docs/dsx-connect-2/deployment/connectors/discovery-filters.md) for first-match semantics, parent traversal, and per-connector behavior.

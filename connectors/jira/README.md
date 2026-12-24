@@ -63,7 +63,7 @@ routing through `api.atlassian.com/ex/jira/{cloudId}` is implemented.
 
 For DSX Connect 2, set `DSXCONNECTOR_REGISTER_WITH_CORE=false`,
 `DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE=true`, and
-`DSXCONNECTOR_DSX_CONNECT_V2_URL` to your control plane. Configure enrollment/HMAC
+`DSXCONNECTOR_DSX_CONNECT_URL` to your control plane. Configure enrollment/HMAC
 using the shared framework's deployment settings. Set the advertised connector URL
 so the core/control plane can reach it; localhost is suitable only on the same host.
 

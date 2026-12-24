@@ -8,6 +8,7 @@ import sys
 import time
 import urllib.parse
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterable, Awaitable, Callable
 
@@ -559,6 +560,8 @@ def _dsxa_client_key() -> tuple[Any, ...]:
         settings.scanner.timeout_seconds,
         settings.scanner.verify_tls,
         settings.scanner.protected_entity,
+        settings.scanner.http_max_connections,
+        settings.scanner.http_max_keepalive_connections,
     )
 
 
@@ -574,6 +577,8 @@ def get_dsxa_client():
         timeout=key[2],
         verify_tls=key[3],
         default_protected_entity=key[4],
+        max_connections=key[5],
+        max_keepalive_connections=key[6],
     )
     _DSXA_CLIENT_KEY = key
     return _DSXA_CLIENT
@@ -588,6 +593,8 @@ def new_dsxa_client():
         timeout=key[2],
         verify_tls=key[3],
         default_protected_entity=key[4],
+        max_connections=key[5],
+        max_keepalive_connections=key[6],
     )
 
 
@@ -936,15 +943,20 @@ async def execute_scan_via_dsxa(request: ScanItemRequested, reader: Reader) -> S
         )
     read_result = None
     try:
+        worker_started_at = datetime.now(timezone.utc)
         read_started = time.perf_counter()
         read_result = await reader.acquire(request)
         read_elapsed_ms = (time.perf_counter() - read_started) * 1000.0
-        if max_file_size and read_result.content_length is not None and read_result.content_length > max_file_size:
+        content_length = read_result.content_length
+        if getattr(read_result, "local_path", None) is not None:
+            local_size = Path(read_result.local_path).stat().st_size
+            content_length = max(content_length or 0, local_size)
+        if max_file_size and content_length is not None and content_length > max_file_size:
             raise TerminalScanError(
                 "content_too_large",
                 "scan skipped because content size exceeds scanner limit",
                 details={
-                    "sizeInBytes": read_result.content_length,
+                    "sizeInBytes": content_length,
                     "maxFileSizeBytes": max_file_size,
                     "enforcement": "read_result",
                 },
@@ -997,6 +1009,8 @@ async def execute_scan_via_dsxa(request: ScanItemRequested, reader: Reader) -> S
         except DSXAError as exc:
             code, message = _classify_dsxa_transport_error(exc)
             raise RuntimeError(f"{code}: {message}") from exc
+        worker_finished_at = datetime.now(timezone.utc)
+        worker_elapsed_ms = (time.perf_counter() - read_started) * 1000.0
         dsxa_elapsed_ms = (time.perf_counter() - dsxa_started) * 1000.0
         result = map_dsxa_scan_response(response)
         proxy_response = read_result.details.get("proxyResponse")
@@ -1015,6 +1029,9 @@ async def execute_scan_via_dsxa(request: ScanItemRequested, reader: Reader) -> S
             "transport": settings.scanner.transport,
             "contentLength": read_result.content_length,
             "contentType": proxy_response.get("content_type") if isinstance(proxy_response, dict) else None,
+            "workerStartedAt": worker_started_at.isoformat(),
+            "workerFinishedAt": worker_finished_at.isoformat(),
+            "workerElapsedMs": round(worker_elapsed_ms, 3),
             "readerElapsedMs": round(read_elapsed_ms, 3),
             "requestElapsedMs": getattr(response, "dsxconnect_request_elapsed_ms", None) or round(read_elapsed_ms + dsxa_elapsed_ms, 3),
             "streamReadElapsedMs": round(stream_timing.elapsed_ms, 3) if stream_timing is not None else None,

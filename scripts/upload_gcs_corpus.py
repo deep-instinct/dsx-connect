@@ -3,11 +3,11 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from connectors.google_cloud_storage.gcs_client import GCSClient
+from connectors.google_cloud_storage.composition import create_gcs_client
 
 
 def upload_tree(source_dir: Path, bucket: str, dest_prefix: str) -> tuple[int, int]:
-    client = GCSClient()
+    client = create_gcs_client()
     files = sorted(path for path in source_dir.rglob("*") if path.is_file())
     uploaded = 0
     failed = 0

@@ -1,0 +1,77 @@
+# Weekly chaos/reliability run for dsx-connect-perf.
+# Injects failures (orphaned jobs, pod kills mid-scan, connector bounce) and
+# verifies recovery via dsx-insights. Emits "[chaos-result]" JSON lines.
+#
+# Prereqs:
+#   kubectl apply -f rbac.yaml
+#   kubectl -n dsx-connect-perf create configmap perf-chaos-runner \
+#     --from-file=runner.py=deploy/gke/chaos-bot/runner.py
+#   (reuses perf-bench-manifest ConfigMap from deploy/gke/perf-benchmark/)
+#
+# Manual run:
+#   kubectl -n dsx-connect-perf create job --from=cronjob/perf-chaos-bot \
+#     chaos-$(date +%Y%m%d-%H%M%S)
+#   kubectl -n dsx-connect-perf logs job/<name> -c chaos | grep chaos-result
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: perf-chaos-bot
+  namespace: dsx-connect-perf
+spec:
+  # Sundays 08:17 UTC — offset from the nightly benchmark (06:17 UTC).
+  schedule: "17 8 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # 3 scenarios x (submit + ~50% of 500 items + recovery waits) ~= 20min max
+      activeDeadlineSeconds: 2400
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: chaos-bot
+          containers:
+            - name: chaos
+              image: python:3.13-slim
+              command: ["python", "/chaos-code/runner.py"]
+              env:
+                - name: BENCH_API_URL
+                  value: http://dsx-connect-api:8091/api/v1
+                - name: BENCH_INSIGHTS_URL
+                  value: http://dsx-connect-insights:8095
+                - name: BENCH_MANIFEST
+                  value: /bench/manifest.json
+                - name: CHAOS_NAMESPACE
+                  value: dsx-connect-perf
+                - name: DSX_INSIGHTS__AUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: dsx-insights-env
+                      key: DSX_INSIGHTS__AUTH_TOKEN
+                # Opt-in scenarios: orphan_job,scan_worker_kill,connector_bounce
+                # Add rabbitmq_bounce for the full disruptive suite.
+                - name: CHAOS_SCENARIOS
+                  value: "orphan_job,scan_worker_kill,connector_bounce"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              volumeMounts:
+                - name: manifest
+                  mountPath: /bench
+                  readOnly: true
+                - name: runner
+                  mountPath: /chaos-code
+                  readOnly: true
+          volumes:
+            - name: manifest
+              configMap:
+                name: perf-bench-manifest
+            - name: runner
+              configMap:
+                name: perf-chaos-runner

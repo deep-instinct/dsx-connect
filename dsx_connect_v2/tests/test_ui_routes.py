@@ -60,7 +60,9 @@ def test_operator_console_page_renders() -> None:
     assert 'class="rail-item" type="button" data-tab="assets"' in response.text
     assert 'id="connector-drawer"' in response.text
     assert 'id="protected-filter-source"' not in response.text
-    assert 'id="refresh-protected-assets"' not in response.text
+    assert 'id="refresh-protected-assets"' in response.text
+    assert 'class="refresh-progress"' in response.text
+    assert 'id="scan-results-poll-countdown"' not in response.text
     assert "Load Assets" not in response.text
     assert 'id="open-add-connector"' not in response.text
     assert "function reloadProtectedAssetsFromFilters" in response.text
@@ -69,7 +71,11 @@ def test_operator_console_page_renders() -> None:
     assert 'id="protected-filter-asset-mode"' not in response.text
     assert "function protectedConnectorFilterOptions" in response.text
     assert """'<option value="">all</option>'""" in response.text
-    assert "Start Full Scan" in response.text
+    assert 'popovertarget="selected-scan-menu"' in response.text
+    assert 'id="start-selected-scans" aria-label="Start selected scans">Start' in response.text
+    assert 'id="stop-selected-scans" aria-label="Stop selected scans">Stop' in response.text
+    assert 'id="clear-protected-filters"' in response.text
+    assert 'data-action="scan-asset-scope"' in response.text
     assert "Cancel Full Scan" in response.text
     assert "Default Protected Entity" in response.text
     assert "Protected Entity" in response.text
@@ -89,9 +95,9 @@ def test_operator_console_page_renders() -> None:
     assert 'id="policy-editor-drawer"' in response.text
     assert 'id="policy-editor-save"' in response.text
     assert 'id="policy-editor-cancel"' in response.text
-    assert "Malicious verdicts" in response.text
+    assert "Malicious detections take priority" in response.text
     assert "Detect Only" in response.text
-    assert "Quarantine Folder Path" in response.text
+    assert "Quarantine folder path" in response.text
     assert 'id="theme-mode"' not in response.text
     assert '<option value="operations">Operations</option>' not in response.text
     assert '<option value="security">Security Console</option>' not in response.text
@@ -106,11 +112,18 @@ def test_operator_console_page_renders_at_root() -> None:
 
     assert response.status_code == 200
     assert "DSX-Connect Operator Console" in response.text
+    assert 'class="view" id="view-dashboard"' in response.text
+    assert 'data-tab="dashboard" aria-selected="true"' in response.text
+    assert 'class="view hidden" id="view-assets"' in response.text
+    assert "Loading dashboard data…" in response.text
     assert 'dsxaStatus: "/api/v1/ui/dsxa/status"' in response.text
 
 
 def test_operator_console_serves_icon_assets() -> None:
     client = TestClient(create_app())
+    charts = client.get("/api/v1/ui-static/dashboard-charts.js")
+    assert charts.status_code == 200
+    assert "function renderDashboardUnderLoad" in charts.text
 
     svg_response = client.get("/api/v1/ui-static/icons/dsx-connect-icon-squircle.svg")
     png_response = client.get("/api/v1/ui-static/icons/dsx-connect-icon-squircle-32.png")
@@ -526,7 +539,7 @@ def test_ui_scope_scan_uses_connector_object_listing(monkeypatch) -> None:
     monkeypatch.setattr(
         ui_routes,
         "_fetch_connector_object_listing",
-        lambda base_url, connector_name, *, scope, max_items: (
+        lambda base_url, connector_name, *, scope, max_items, accept=None: (
             [
                 {"identity": "bucket-a/one.pdf", "location": "one.pdf", "size_in_bytes": 123, "display_name": "Original filename.pdf"},
                 {"identity": "bucket-a/nested/two.docx", "location": "nested/two.docx"},
@@ -1477,6 +1490,14 @@ def test_ui_operator_workflow_smoke_assets_policy_scan_results(monkeypatch) -> N
         },
     )
     assert policy_response.status_code == 200
+    assert client.post("/api/v1/ui/scopes/scope-bucket-a/enabled", json={"enabled": False}).status_code == 200
+    applied = client.patch("/api/v1/ui/scopes/scope-bucket-a", json={
+        "enabled": True,
+        "post_scan_policy": policy_response.json()["post_scan_policy"],
+    })
+    assert applied.status_code == 200
+    assert applied.json()["enabled"] is True
+    assert applied.json()["post_scan_policy"]["policy_id"] == "policy-quarantine-malware"
 
     protected = client.get("/api/v1/ui/assets/protected?connector_type=gcs&type=bucket").json()["assets"]
     assert protected[0]["selector"] == "bucket-a"
@@ -1565,6 +1586,7 @@ def test_ui_demo_seed_rejects_non_dev_environment(monkeypatch: pytest.MonkeyPatc
 
 
 def test_jira_issue_scan_intersects_scope_and_validates_keys(monkeypatch):
+    from contextlib import nullcontext
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from pydantic import ValidationError
@@ -1573,16 +1595,19 @@ def test_jira_issue_scan_intersects_scope_and_validates_keys(monkeypatch):
     with pytest.raises(ValidationError):
         ui.UIScopeScanRequest(issue_keys=['RD-1) OR project = OTHER'])
     assert ui.UIScopeScanRequest(issue_keys=[' rd-1 ', 'RD-1']).issue_keys == ['RD-1']
-    scope = SimpleNamespace(integration_id='jira', resource_selector='project = RD', scope_id='rd')
+    scope = SimpleNamespace(integration_id='jira', resource_selector='project = RD', scope_id='rd', enabled=True, post_scan_policy={})
     cp = SimpleNamespace(get_scope_or_404=lambda _: scope,
-                         get_integration_or_404=lambda _: SimpleNamespace(platform='jira'),
+                         get_integration_or_404=lambda _: SimpleNamespace(platform='jira', config={}),
                          list_connector_instances=lambda **kwargs: [])
     monkeypatch.setattr(ui, '_connector_asset_endpoint', lambda *args: ('http://jira', 'jira'))
     def listing(*args, **kwargs):
         assert kwargs['scope'] == '(project = RD) AND (key in (RD-1))'
         return [{'identity': 'jira/1', 'location': '1', 'display_name': 'original.txt'}], True, 1
     monkeypatch.setattr(ui, '_fetch_connector_object_listing', listing)
-    service = SimpleNamespace(submit_batch_job=AsyncMock(return_value='submitted'))
+    service = SimpleNamespace(
+        repo=SimpleNamespace(scope_scan_guard=lambda _: nullcontext()),
+        submit_batch_job=AsyncMock(return_value='submitted'),
+    )
     result = asyncio.run(ui.scan_scope_selector('rd', ui.UIScopeScanRequest(issue_keys=['RD-1']), cp, service))
     assert result == 'submitted'
     submitted = service.submit_batch_job.call_args.args[0]
@@ -1607,3 +1632,314 @@ def test_scan_results_resolve_human_readable_target_names():
         target = row['target']
         assert target['connector_name'] == integrations.get(row['job']['integration_id'])
         assert target['scope_name'] == scopes.get(row['job']['scope_id'])
+        scope = app.state.control_plane_service.repo.get_scope(row['job']['scope_id']) if row['job']['scope_id'] else None
+        if scope:
+            integration = app.state.control_plane_service.get_integration_or_404(scope.integration_id)
+            expected = scope.resource_selector if integration.platform in {'gcs','s3','aws_s3','azure','azure_blob','azure_blob_storage'} else scope.display_name
+            assert target['asset_name'] == expected
+
+
+
+def test_dashboard_scan_drilldown_returns_bucket_scans_and_validates_interval() -> None:
+    from datetime import datetime, timedelta
+
+    client = TestClient(create_app())
+    assert client.post("/api/v1/ui/demo/seed").status_code == 200
+    history = client.get("/api/v1/ui/dashboard/history?days=7").json()
+    bucket = next(bucket for bucket in history["series"] if bucket["total"])
+    start = datetime.fromisoformat(bucket["at"])
+    params = {"start": start.isoformat(), "end": (start + timedelta(days=1)).isoformat(), "limit": 1}
+    data = client.get("/api/v1/ui/dashboard/scans", params=params).json()
+    assert data["total"] == bucket["total"]
+    assert len(data["scans"]) == 1
+    assert data["scans"][0]["job_id"]
+    assert data["scans"][0]["object_identity"]
+    params["end"] = start.isoformat()
+    assert client.get("/api/v1/ui/dashboard/scans", params=params).status_code == 422
+    params["end"] = (start + timedelta(days=2)).isoformat()
+    assert client.get("/api/v1/ui/dashboard/scans", params=params).status_code == 422
+    params.update(start="2026-10-30T00:00:00", end="2026-10-31T00:00:00")
+    assert client.get("/api/v1/ui/dashboard/scans", params=params).status_code == 422
+
+
+def test_scan_results_time_link_finds_matching_jobs_beyond_recent_list(monkeypatch) -> None:
+    from datetime import datetime, timedelta
+
+    app = create_app()
+    client = TestClient(app)
+    assert client.post("/api/v1/ui/demo/seed").status_code == 200
+    history = client.get("/api/v1/ui/dashboard/history?days=7").json()
+    bucket = next(bucket for bucket in history["series"] if bucket["total"])
+    start = datetime.fromisoformat(bucket["at"])
+    params = {"completed_start": start.isoformat(), "completed_end": (start + timedelta(days=1)).isoformat()}
+    details = client.get("/api/v1/ui/dashboard/scans", params={"start": params["completed_start"], "end": params["completed_end"]}).json()
+    expected = {row["job_id"] for row in details["scans"]}
+    # The interval lookup must use persisted scans, not the recent-jobs list.
+    monkeypatch.setattr(app.state.job_service, "list_jobs", lambda **kwargs: [])
+    response = client.get("/api/v1/ui/scan-results", params=params)
+    assert response.status_code == 200
+    payload = response.json()
+    assert {result["job"]["job_id"] for result in payload["results"]} == expected
+    assert payload["matching_jobs"] == len(expected)
+    integration_id = payload["results"][0]["job"]["integration_id"]
+    comparison = client.get("/api/v1/ui/scan-results", params={
+        **params, "integration_ids": [integration_id, "outside-the-chart"],
+    })
+    assert comparison.status_code == 200
+    assert {row["job"]["job_id"] for row in comparison.json()["results"]} == {
+        row["job"]["job_id"] for row in payload["results"] if row["job"]["integration_id"] == integration_id
+    }
+    job_id = next(iter(expected))
+    result = client.get("/api/v1/ui/scan-results", params={**params, "job_id": job_id}).json()
+    assert [row["job"]["job_id"] for row in result["results"]] == [job_id]
+    assert client.get("/api/v1/ui/scan-results", params={"job_id": job_id}).json()["results"][0]["job"]["job_id"] == job_id
+    assert client.get("/api/v1/ui/scan-results", params={"completed_start": params["completed_start"]}).status_code == 422
+    assert client.get("/api/v1/ui/scan-results", params={**params, "completed_end": params["completed_start"]}).status_code == 422
+    future = start + timedelta(days=10)
+    assert client.get("/api/v1/ui/scan-results", params={"completed_start": future.isoformat(), "completed_end": (future + timedelta(days=1)).isoformat()}).json()["results"] == []
+
+
+@pytest.mark.parametrize(
+    "page,expected",
+    [
+        ({"objects": [{"identity": "bucket/a"}, {"identity": "bucket/b"}]}, {"count": 2, "exact": True}),
+        ({"objects": [], "next_cursor": "more"}, {"count": 0, "exact": False}),
+        ({"objects": []}, {"count": 0, "exact": True}),
+        ({"unsupported": True}, {"count": None, "exact": False}),
+        (None, {"count": None, "exact": False}),
+        ({"status": "error"}, {"count": None, "exact": False}),
+    ],
+)
+def test_scan_preview_is_bounded_and_does_not_submit_jobs(monkeypatch, page, expected) -> None:
+    from dsx_connect_v2.api.routes import ui as ui_routes
+
+    app = create_app()
+    service = app.state.control_plane_service
+    service.create_integration(IntegrationCreate(
+        integration_id="preview-gcs", platform="gcs", platform_key="preview", display_name="Preview",
+    ))
+    service.create_scope(ProtectedScopeCreate(
+        scope_id="preview-scope", integration_id="preview-gcs", scope_type="path",
+        resource_selector="bucket", display_name="Bucket", mode="full_scan",
+    ))
+    calls = []
+
+    def listing(base_url, connector_name, *, scope, limit, cursor):
+        calls.append((scope, limit, cursor))
+        return page
+
+    monkeypatch.setattr(ui_routes, "_fetch_connector_objects_page", listing)
+    client = TestClient(app)
+    before = client.get("/api/v1/ui/scan-results").json()
+    response = client.get("/api/v1/ui/scopes/preview-scope/scan-preview")
+    assert response.status_code == 200
+    assert response.json() == {**expected, "scan_limit": 10000}
+    assert calls == [("bucket", 1000, None)]
+    assert client.get("/api/v1/ui/scan-results").json() == before
+
+
+def test_scan_results_conditional_requests_skip_unchanged_summaries(monkeypatch):
+    from datetime import datetime, timezone
+    from dsx_connect_v2.api.routes import ui
+    from dsx_connect_v2.control_plane.models import IntegrationUpdate
+    from dsx_connect_v2.jobs.models import JobCreate, JobItemCreate, StageRecord
+
+    app = create_app()
+    cp = app.state.control_plane_service
+    cp.create_integration(IntegrationCreate(
+        integration_id="conditional", platform="gcs", platform_key="conditional", display_name="Before",
+    ))
+    repo = app.state.job_service.repo
+    job = repo.create_job(JobCreate(job_type="scan.batch", state="completed", integration_id="conditional"))
+    now = datetime.now(timezone.utc)
+    repo.update_job_state(job.job_id, state="completed", completed_at=now)
+    item = repo.create_job_item(JobItemCreate(
+        job_id=job.job_id, item_index=0, object_identity="bucket/file", state="completed",
+        scan_stage=StageRecord(state="completed", started_at=now, completed_at=now, result={"verdict": "Benign"}),
+    ))
+    original = ui._summarize_scan_result
+    calls = []
+
+    def summarize(*args, **kwargs):
+        calls.append(args[1].job_id)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ui, "_summarize_scan_result", summarize)
+    client = TestClient(app)
+    url = "/api/v1/ui/scan-results"
+    first = client.get(url)
+    assert first.status_code == 200
+    etag = first.headers["etag"]
+    unchanged = client.get(url, headers={"If-None-Match": etag})
+    assert unchanged.status_code == 304
+    assert unchanged.content == b""
+    assert calls == [job.job_id]
+    assert client.get(url).json() == first.json()
+    assert calls == [job.job_id]
+
+    parent_updated = repo.get_job(job.job_id).updated_at
+    repo.update_job_item_stage(item.job_item_id, stage_name="scan_stage", state="completed", stage_record=StageRecord(
+        state="completed", started_at=now, completed_at=now, result={"verdict": "Malicious"},
+    ))
+    assert repo.get_job(job.job_id).updated_at == parent_updated
+    changed = client.get(url, headers={"If-None-Match": etag})
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != etag
+    assert changed.json()["results"][0]["findings"]["malicious"] == 1
+    assert calls == [job.job_id, job.job_id]
+
+    cp.update_integration("conditional", IntegrationUpdate(display_name="After"))
+    renamed = client.get(url, headers={"If-None-Match": changed.headers["etag"]})
+    assert renamed.status_code == 200
+    assert renamed.json()["results"][0]["target"]["connector_name"] == "After"
+    assert calls == [job.job_id, job.job_id]
+    assert client.get(url + "?item_limit=1", headers={"If-None-Match": renamed.headers["etag"]}).status_code == 200
+    repo.update_job_state(job.job_id, state="cancelled")
+    cancelled = client.get(url, headers={"If-None-Match": renamed.headers["etag"]})
+    assert cancelled.status_code == 200
+    assert cancelled.json()["results"][0]["job"]["state"] == "cancelled"
+
+
+
+def test_scan_results_empty_revision_changes_when_job_added():
+    from dsx_connect_v2.jobs.models import JobCreate
+
+    app = create_app()
+    client = TestClient(app)
+    first = client.get("/api/v1/ui/scan-results")
+    assert client.get("/api/v1/ui/scan-results", headers={"If-None-Match": first.headers["etag"]}).status_code == 304
+    app.state.job_service.repo.create_job(JobCreate(job_type="scan.batch", state="queued"))
+    changed = client.get("/api/v1/ui/scan-results", headers={"If-None-Match": first.headers["etag"]})
+    assert changed.status_code == 200
+    assert len(changed.json()["results"]) == 1
+
+
+def test_dashboard_widget_revisions_are_selective_and_track_item_changes(monkeypatch):
+    from dsx_connect_v2.jobs.models import JobCreate, JobItemCreate
+
+    app = create_app()
+    client = TestClient(app)
+    repo = app.state.job_service.repo
+    # An empty layout does not query jobs or control-plane records.
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Unrequested data source was checked")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(repo, "dashboard_revision", unexpected)
+        scoped.setattr(app.state.control_plane_service, "list_integrations", unexpected)
+        assert client.get("/api/v1/ui/dashboard/changes").json() == {"widgets": {}, "sources": {}}
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(repo, "dashboard_revision", unexpected)
+        connectors = client.get("/api/v1/ui/dashboard/changes?widgets=dashboard-connectors")
+        assert connectors.status_code == 200
+        assert set(connectors.json()["sources"]) == {"connectors"}
+
+    params = [("widgets", "dashboard-worker-time"), ("days", "7")]
+    before = client.get("/api/v1/ui/dashboard/changes", params=params).json()
+    assert list(before["widgets"]) == ["dashboard-worker-time"]
+    assert set(before["sources"]) == {"worker_time"}
+    assert client.get("/api/v1/ui/dashboard/changes", params=params).json() == before
+    job = repo.create_job(JobCreate(job_type="scan.batch", state="queued"))
+    item = repo.create_job_item(JobItemCreate(job_id=job.job_id, item_index=0, object_identity="file", state="queued"))
+    after = client.get("/api/v1/ui/dashboard/changes", params=params).json()
+    assert after["widgets"]["dashboard-worker-time"]["revision"] != before["widgets"]["dashboard-worker-time"]["revision"]
+    repo.update_job_item_state(item.job_item_id, state="scanning")
+    changed = client.get("/api/v1/ui/dashboard/changes", params=params).json()
+    assert changed["sources"]["worker_time"] != after["sources"]["worker_time"]
+    assert client.get("/api/v1/ui/dashboard/changes?widgets=unknown").status_code == 422
+    assert client.get("/api/v1/ui/dashboard/changes?widgets=dashboard-worker-time&days=2").status_code == 422
+
+
+def test_coverage_widget_is_independent_and_current_memory_baseline_is_explicit():
+    client = TestClient(create_app())
+    data = client.get('/api/v1/ui/dashboard/coverage?days=7').json()
+    assert data['durable_history'] is False
+    assert data['recording_started_at']
+    assert data['current']['unprotected'] >= 0
+    assert client.get('/api/v1/ui/dashboard/coverage?days=2').status_code == 422
+    versions = client.get('/api/v1/ui/dashboard/changes?widgets=dashboard-coverage').json()
+    assert versions['widgets']['dashboard-coverage']['sources'] == ['coverage']
+    assert set(versions['sources']) == {'coverage'}
+
+
+def test_coverage_snapshot_rejects_ambiguous_timestamps_and_unavailable_history():
+    client = TestClient(create_app())
+    endpoint = '/api/v1/ui/dashboard/coverage/snapshot'
+    assert client.get(endpoint, params={'at':'2026-11-19T12:00:00'}).status_code == 422
+    assert client.get(endpoint, params={'at':'2099-01-01T00:00:00Z'}).status_code == 422
+    assert client.get(endpoint, params={'at':'2020-01-01T00:00:00Z'}).status_code == 409
+
+
+def test_discovery_settings_memory_backend_is_explicitly_unavailable():
+    client = TestClient(create_app())
+    response = client.get('/api/v1/ui/settings/discovery')
+    assert response.status_code == 200
+    assert response.json()['available'] is False
+    assert client.post('/api/v1/ui/settings/discovery/refresh', json={}).status_code == 409
+    assert client.put('/api/v1/ui/settings/discovery', json={
+        'settings': {'concurrency': 17}, 'expected_revision': 1}).status_code == 422
+
+
+def test_manual_discovery_endpoint_only_queues_work(monkeypatch):
+    from types import SimpleNamespace
+    from dsx_connect_v2.api.routes import ui
+    queued = []
+    store = SimpleNamespace(request=lambda ids: queued.extend(ids) or [{'request_id':'queued'}])
+    monkeypatch.setattr(ui, '_discovery_settings_store', lambda _: store)
+    app = create_app()
+    app.dependency_overrides[ui.get_control_plane_service] = lambda: SimpleNamespace(
+        list_integrations=lambda: [SimpleNamespace(integration_id='eligible', enabled=True, capability_discover=True),
+                                   SimpleNamespace(integration_id='disabled', enabled=False, capability_discover=True)])
+    client = TestClient(app)
+    response = client.post('/api/v1/ui/settings/discovery/refresh', json={})
+    assert response.status_code == 202
+    assert response.json()['queued_connectors'] == 1
+    assert queued == ['eligible']
+
+
+def test_protected_asset_count_deduplicates_configured_selectors_and_excludes_disabled_connectors():
+    from types import SimpleNamespace as Row
+    from dsx_connect_v2.api.routes.ui import _protected_asset_count
+    control = Row(repo=Row())
+    integrations = [Row(integration_id='enabled', enabled=True), Row(integration_id='disabled', enabled=False)]
+    scopes = [Row(integration_id='enabled', resource_selector=selector, enabled=enabled)
+              for selector, enabled in [('bucket', True), (' /bucket/ ', True), ('other', False)]]
+    scopes.append(Row(integration_id='disabled', resource_selector='bucket', enabled=True))
+    assert _protected_asset_count(control, integrations, scopes) == 1
+
+
+def test_management_settings_are_explicitly_unavailable_without_postgres():
+    client=TestClient(create_app())
+    response=client.get('/api/v1/ui/settings/management')
+    assert response.status_code==200 and response.json()['available'] is False
+    assert client.put('/api/v1/ui/settings/management',json={'settings':{},'expected_revision':1}).status_code==409
+    assert client.get('/api/v1/ui/dashboard/daily-aggregates').status_code==409
+    assert client.get('/api/v1/ui/dashboard/daily-aggregates?days=9999').status_code==422
+
+
+def test_policy_assignments_are_searchable_and_paged_without_inline_payload() -> None:
+    app = create_app()
+    cp = app.state.control_plane_service
+    cp.create_integration(IntegrationCreate(integration_id='assignment-test', platform='gcs',
+        platform_key='assignment-test', display_name='Assignments Lab'))
+    for i in range(31):
+        cp.create_scope(ProtectedScopeCreate(scope_id=f'assignment-{i:02}',
+            integration_id='assignment-test', scope_type='path', resource_selector=f'bucket-{i:02}',
+            display_name=f'Asset {i:02}', mode='full_scan', enabled=i != 0, post_scan_policy={
+                'policy_id':'shared-profile', 'display_name':'Shared assignment profile', 'malicious_verdict':{'action':'detect_only'}}))
+    client = TestClient(app)
+    rows = client.get('/api/v1/ui/policies?include_assignments=false').json()['policies']
+    profile = next(row for row in rows if row['policy_id'] == 'shared-profile')
+    assert profile['assigned_assets'] == 31 and profile['assignments'] == []
+    assert profile['display_name'] == 'Shared assignment profile'
+    first = client.get('/api/v1/ui/policies/shared-profile/assignments?limit=25').json()
+    last = client.get('/api/v1/ui/policies/shared-profile/assignments?limit=25&offset=25').json()
+    assert first['total'] == last['total'] == 31
+    assert len(first['assignments']) == 25 and len(last['assignments']) == 6
+    assert not set(row['scope_id'] for row in first['assignments']) & set(row['scope_id'] for row in last['assignments'])
+    assert first['assignments'][0]['enabled'] is False
+    found = client.get('/api/v1/ui/policies/shared-profile/assignments', params={'query':'Asset 30'}).json()
+    assert found['total'] == 1 and found['assignments'][0]['scope_id'] == 'assignment-30'
+    assert client.get('/api/v1/ui/policies/shared-profile/assignments?query=missing').json()['total'] == 0
+    assert client.get('/api/v1/ui/policies/shared-profile/assignments?limit=101').status_code == 422

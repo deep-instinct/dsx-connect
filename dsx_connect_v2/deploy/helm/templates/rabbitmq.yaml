@@ -31,6 +31,8 @@ metadata:
     app.kubernetes.io/component: rabbitmq
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name }}
@@ -41,10 +43,15 @@ spec:
         {{- include "dsx-connect.labels" . | nindent 8 }}
         app.kubernetes.io/component: rabbitmq
     spec:
+      hostname: {{ include "dsx-connect.fullname" . }}-rabbitmq
       containers:
         - name: rabbitmq
           image: "{{ .Values.rabbitmq.image.repository }}:{{ .Values.rabbitmq.image.tag }}"
           imagePullPolicy: {{ .Values.rabbitmq.image.pullPolicy }}
+          {{- with .Values.rabbitmq.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: amqp
               containerPort: {{ .Values.rabbitmq.service.amqpPort }}
@@ -58,10 +65,8 @@ spec:
             - name: RABBITMQ_DEFAULT_PASS
               {{- include "dsx-connect.serviceSecretPassword" .Values.rabbitmq | trim | nindent 14 }}
           readinessProbe:
-            exec:
-              command:
-                - rabbitmq-diagnostics
-                - ping
+            tcpSocket:
+              port: amqp
             initialDelaySeconds: 10
             periodSeconds: 5
             timeoutSeconds: 5

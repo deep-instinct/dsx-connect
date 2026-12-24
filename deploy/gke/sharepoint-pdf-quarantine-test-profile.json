@@ -1,0 +1,48 @@
+{
+  "policy_id": "gke-sharepoint-pdf-quarantine-test",
+  "display_name": "SharePoint PDF quarantine test",
+  "protection_filter": "dsx-connect/*",
+  "malicious_verdict": {
+    "action": "detect_only",
+    "tag_on_detect": false,
+    "tag_on_quarantine": false
+  },
+  "verdict_actions": {
+    "malicious": "detect_only",
+    "non_compliant": "quarantine",
+    "not_scanned": "detect_only"
+  },
+  "outcome_triggers": {
+    "malicious": true,
+    "non_compliant": true,
+    "not_scanned": false
+  },
+  "non_compliance": {
+    "blocked_file_types": [
+      "pdf"
+    ],
+    "quarantine_target": {
+      "path": "di-quarantine",
+      "preserve_relative_path": false,
+      "collision_strategy": "suffix_random",
+      "suffix_length": 10
+    }
+  },
+  "not_scanned": {
+    "action": "detect_only"
+  },
+  "auto_dianna_on_verdicts": [],
+  "remediation_plan_by_verdict": {
+    "malicious": {
+      "action": "quarantine",
+      "tag": false,
+      "targetPath": "di-quarantine",
+      "quarantineTarget": {
+        "path": "di-quarantine",
+        "preserve_relative_path": false,
+        "collision_strategy": "suffix_random",
+        "suffix_length": 10
+      }
+    }
+  }
+}

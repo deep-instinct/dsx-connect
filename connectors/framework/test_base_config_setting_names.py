@@ -9,7 +9,7 @@ def test_control_plane_setting_names_are_read(monkeypatch) -> None:
     monkeypatch.setenv("DSXCONNECTOR_CONNECTOR_LABELS", '{"env": "lab"}')
     monkeypatch.setenv("DSXCONNECTOR_CAPABILITIES", '{"write": true}')
     monkeypatch.setenv("DSXCONNECTOR_LEASE_SECONDS", "90")
-    monkeypatch.setenv("DSXCONNECTOR_DSX_CONNECT_V2_URL", "http://dsx-connect-api:8091")
+    monkeypatch.setenv("DSXCONNECTOR_DSX_CONNECT_URL", "http://dsx-connect-api:8091")
 
     config = BaseConnectorConfig()
 
@@ -20,7 +20,7 @@ def test_control_plane_setting_names_are_read(monkeypatch) -> None:
     assert config.connector_labels == {"env": "lab"}
     assert config.capabilities == {"write": True}
     assert config.lease_seconds == 90
-    assert str(config.dsx_connect_v2_url) == "http://dsx-connect-api:8091/"
+    assert str(config.dsx_connect_url) == "http://dsx-connect-api:8091/"
 
 
 def test_connector_config_subclass_reads_control_plane_settings(monkeypatch) -> None:

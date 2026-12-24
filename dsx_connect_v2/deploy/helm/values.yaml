@@ -62,6 +62,7 @@ api:
   host: "0.0.0.0"
   # Number of Uvicorn worker processes inside each API pod.
   workers: 1
+  resources: {}
 
 env:
   # Free-form environment label shown in logs and diagnostics.
@@ -89,6 +90,7 @@ env:
 envSecretRefs: []
 
 postgresql:
+  resources: {}
   # Embedded PostgreSQL is convenient for lab and local validation.
   # For production, use an externally managed PostgreSQL service and keep this disabled.
   enabled: false
@@ -122,6 +124,7 @@ postgresql:
     size: 8Gi
 
 rabbitmq:
+  resources: {}
   # Embedded RabbitMQ is convenient for lab and local validation.
   # For production, use an externally managed RabbitMQ service and keep this disabled.
   enabled: false
@@ -148,6 +151,22 @@ rabbitmq:
     size: 8Gi
 
 workers:
+  # discovery.enabled remains accepted as a compatibility switch for management.
+  discovery:
+    enabled: false
+  management:
+    enabled: false
+    replicaCount: 1
+    command: ["python", "-m", "dsx_connect_v2.workers.management_worker"]
+    args: []
+
+  scheduler:
+    # Requires the PostgreSQL control plane and RabbitMQ worker stack.
+    enabled: false
+    replicaCount: 1
+    command: ["python", "-m", "dsx_connect_v2.workers.scheduler"]
+    args: []
+
   relay:
     # Relay is disabled by default because memory mode does not use RabbitMQ.
     enabled: false
@@ -161,6 +180,14 @@ workers:
 
   scan:
     enabled: false
+    # Size for concurrent readers, SDK buffers, and temporary files; tune for your workload.
+    resources:
+      requests:
+        cpu: "250m"
+        memory: "256Mi"
+      limits:
+        cpu: "1"
+        memory: "1Gi"
     # Number of scan worker pods.
     replicaCount: 1
     command: ["python", "-m", "dsx_connect_v2.workers.scan_worker"]
@@ -212,3 +239,30 @@ workers:
     command: ["python", "-m", "dsx_connect_v2.workers.dianna_worker"]
     # Common tuning: ["--prefetch-count", "5"]
     args: []
+
+# DSX-Insights: optional read-only diagnostics/observability service.
+# Serves a REST evidence API and an MCP streamable-HTTP endpoint over the
+# control-plane data (Postgres aggregates, RabbitMQ management API,
+# Kubernetes helm revision secrets). See docs/architecture-vnext/design/dsx-insights.md.
+insights:
+  enabled: false
+  image:
+    # Separate image from the main chart image; build from dsx_insights/.
+    repository: ""
+    # Empty tag means use Chart.appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  replicaCount: 1
+  service:
+    port: 8095
+  resources: {}
+  # Secrets referenced via envFrom; expected to define DSX_INSIGHTS__* vars
+  # (postgres_url, rabbitmq_mgmt_url/user/password, auth_token).
+  envSecretRefs: []
+  # Extra plain DSX_INSIGHTS__* env vars.
+  env: {}
+  serviceAccount:
+    # Creates a ServiceAccount plus a namespace-scoped Role allowing reads of
+    # secrets (helm release history) and pods (component status) for the
+    # config_changes/worker_status tools.
+    create: true

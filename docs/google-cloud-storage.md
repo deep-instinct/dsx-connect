@@ -30,7 +30,7 @@ Optional (for remediation actions):
 
 See:
 
-➡️ [Google Cloud Credentials](../../reference/google-cloud-credentials.md)
+➡️ [Google Cloud Credentials](reference/google-cloud-credentials.md)
 
 ---
 
@@ -123,7 +123,7 @@ Monitoring enables **on-access scanning** when objects are created or modified.
 ### Google Notification via Pub/Sub
 
 First, set up notifications for the bucket you want to monitor.
-[Pub/Sub Setup](../../reference/google-cloud-pubsub.md)
+[Pub/Sub Setup](reference/google-cloud-pubsub.md)
 
 Next, set the project_id and subscription obtained from the Pub/Sub setup. 
 

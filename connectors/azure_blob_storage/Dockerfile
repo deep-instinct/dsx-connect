@@ -27,6 +27,7 @@ COPY connectors/framework connectors/framework
 COPY connectors/azure_blob_storage/__init__.py connectors/azure_blob_storage/
 COPY connectors/azure_blob_storage/azure_blob_storage_client.py connectors/azure_blob_storage/
 COPY connectors/azure_blob_storage/azure_blob_storage_connector.py connectors/azure_blob_storage/
+COPY connectors/azure_blob_storage/queue_monitor.py connectors/azure_blob_storage/
 COPY connectors/azure_blob_storage/config.py connectors/azure_blob_storage/
 COPY connectors/azure_blob_storage/version.py connectors/azure_blob_storage/
 COPY shared/ shared/

@@ -1,0 +1,3 @@
+# Run from this folder; use the SDK from this same dsx-connect checkout.
+-e ../dsxa_sdk_py
+-e .[desktop]

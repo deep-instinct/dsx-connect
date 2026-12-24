@@ -113,3 +113,26 @@ async def test_bucket_asset_discovery_is_unsupported_for_filesystem(tmp_path, mo
     assert response.status == "unsupported"
     assert response.unsupported is True
     assert response.message == "filesystem_asset_type_unsupported"
+
+
+@pytest.mark.asyncio
+async def test_scoped_listing_excludes_quarantine_and_other_roots(monkeypatch, tmp_path):
+    import connectors.filesystem.filesystem_connector as fs
+    monkeypatch.setattr(fs.config, 'asset', str(tmp_path))
+    monkeypatch.setattr(fs.config, 'filter', '')
+    root = tmp_path / 'staging'
+    root.mkdir()
+    (root / 'keep.txt').write_text('safe')
+    (root / 'di-quarantine').mkdir()
+    (root / 'di-quarantine' / 'blocked.pdf').write_text('safe')
+    (tmp_path / 'outside.txt').write_text('outside')
+    (root / 'link.txt').symlink_to(tmp_path / 'outside.txt')
+    policy = {'non_compliance': {'quarantine_target': {'path': 'di-quarantine'}}}
+    page = await fs.object_listing_handler(str(root), protection_policy=policy, limit=1)
+    assert [item.display_name for item in page.objects] == ['keep.txt']
+    assert page.selection_applied
+    end = await fs.object_listing_handler(str(root), protection_policy=policy, cursor=page.next_cursor)
+    assert end.objects == []
+    assert end.next_cursor is None
+    outside = await fs.object_listing_handler(str(tmp_path.parent))
+    assert outside.unsupported

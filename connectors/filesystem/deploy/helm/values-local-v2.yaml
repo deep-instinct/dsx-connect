@@ -12,7 +12,6 @@ env:
 
   # In-cluster DSX-Connect 2 API service.
   DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
 
   # Stable identity for this local connector instance.
   DSXCONNECTOR_INSTANCE_ID: "filesystem-local-1"

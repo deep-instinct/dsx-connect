@@ -7,6 +7,8 @@ import threading
 from typing import Any
 import uuid
 
+from fastapi import HTTPException
+
 import psycopg
 from psycopg.rows import dict_row
 
@@ -45,13 +47,27 @@ def apply_schema(db_url: str) -> None:
 
 
 class PostgresJobRepository(JobRepository):
-    def dashboard_stages(self, since: datetime):
+    def dashboard_jobs(self, since: datetime, end: datetime, integration_id: str | None = None):
+        with self._connect() as conn, conn.cursor(name="dashboard_jobs") as cur:
+            cur.execute("""
+                SELECT job_id, job_type, state, integration_id, created_at, completed_at
+                FROM cp_jobs WHERE job_type <> 'protection.bulk' AND completed_at BETWEEN %s AND %s
+                  AND (%s::text IS NULL OR integration_id = %s)
+            """, (since, end, integration_id, integration_id))
+            for row in cur:
+                yield JobRecord.model_validate(row)
+
+    def dashboard_stages(self, since: datetime, integration_id: str | None = None):
         with self._connect() as conn, conn.cursor(name="dashboard_history") as cur:
             cur.execute("""
                 SELECT scan_stage_json AS scan_stage, policy_stage_json AS policy_stage,
-                       remediation_stage_json AS remediation_stage, created_at, completed_at, state
-                FROM cp_job_items WHERE updated_at >= %s OR completed_at IS NULL
-            """, (since,))
+                       remediation_stage_json AS remediation_stage, item.created_at, item.completed_at, item.state,
+                       item.job_id, job_item_id, item.object_identity, job.integration_id
+                FROM cp_job_items AS item JOIN cp_jobs AS job ON job.job_id = item.job_id
+                WHERE (item.updated_at >= %s OR item.completed_at IS NULL)
+                  AND job.job_type <> 'protection.bulk'
+                  AND (%s::text IS NULL OR job.integration_id = %s)
+            """, (since, integration_id, integration_id))
             yield from cur
 
     def __init__(self, db_url: str) -> None:
@@ -80,6 +96,105 @@ class PostgresJobRepository(JobRepository):
 
     def _notify_outbox_changed(self, cur, *, job_id: str) -> None:
         cur.execute("SELECT pg_notify(%s, %s)", (OUTBOX_NOTIFY_CHANNEL, job_id))
+
+    def has_active_scope_scan(self, scope_id: str) -> bool:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT EXISTS (SELECT 1 FROM cp_jobs WHERE scope_id = %s AND job_type LIKE 'scan%%' AND state NOT IN ('completed','failed','cancelled')) AS active", (scope_id,))
+            return bool(cur.fetchone()["active"])
+
+    @contextmanager
+    def scope_scan_guard(self, scope_id: str):
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0)) AS locked", ("scope-scan:" + scope_id,))
+                locked = bool(cur.fetchone()["locked"])
+            if not locked:
+                raise HTTPException(409, {"code": "scope_scan_active", "message": "A scan is already starting for this scope"})
+            try:
+                if self.has_active_scope_scan(scope_id):
+                    raise HTTPException(409, {"code": "scope_scan_active", "message": "A scan is already active for this scope"})
+                yield
+            finally:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", ("scope-scan:" + scope_id,))
+
+    def claim_protection_job(self, job_id: str, expected: str, state: str) -> bool:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("UPDATE cp_jobs SET state = %s, updated_at = NOW() WHERE job_id = %s AND state = %s AND job_type = 'protection.bulk' RETURNING job_id", (state, job_id, expected))
+            claimed = cur.fetchone() is not None
+            conn.commit()
+            return claimed
+
+    def scan_timing_summary(self, start: datetime, end: datetime, integration_id: str | None, bucket: str, metric: str):
+        primary, fallback, units = {
+            "scan_worker": ("scan.metadata->'workerElapsedMs'", "scan.metadata->'requestElapsedMs'", 1000),
+            "dsxa": ("scan.result->'scan_duration_in_microseconds'", "scan.metadata->'scannerEngineElapsedMs'", 1_000_000),
+        }[metric]
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"""
+                WITH raw AS MATERIALIZED (
+                    SELECT scan.completed_at,
+                           {primary} AS primary_value,
+                           {fallback} AS fallback_value
+                    FROM cp_job_items item JOIN cp_jobs job ON job.job_id = item.job_id
+                    CROSS JOIN LATERAL jsonb_to_record(item.scan_stage_json)
+                        AS scan(state text, completed_at timestamptz, metadata jsonb, result jsonb)
+                    WHERE scan.state = 'completed'
+                      AND scan.completed_at BETWEEN %s AND %s
+                      AND job.job_type <> 'protection.bulk'
+                      AND (%s::text IS NULL OR job.integration_id = %s)
+                ), numeric_values AS (
+                    SELECT completed_at,
+                           CASE WHEN jsonb_typeof(primary_value) = 'number' THEN primary_value::text::double precision / {units} END AS primary_value,
+                           CASE WHEN jsonb_typeof(fallback_value) = 'number' THEN fallback_value::text::double precision / 1000 END AS fallback_value
+                    FROM raw
+                ), timings AS MATERIALIZED (
+                    SELECT date_trunc(%s, completed_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS at,
+                           COALESCE(CASE WHEN primary_value >= 0 THEN primary_value END,
+                                    CASE WHEN fallback_value >= 0 THEN fallback_value END) AS seconds
+                    FROM numeric_values
+                )
+                SELECT at, count(seconds) AS samples,
+                       percentile_cont(0.5) WITHIN GROUP (ORDER BY seconds) AS median_seconds,
+                       percentile_disc(0.95) WITHIN GROUP (ORDER BY seconds) AS p95_seconds,
+                       percentile_disc(0.99) WITHIN GROUP (ORDER BY seconds) AS p99_seconds,
+                       max(seconds) AS max_seconds
+                FROM timings
+                GROUP BY GROUPING SETS ((at), ())
+            """, (start, end, integration_id, integration_id, bucket))
+            return cur.fetchall()
+
+    def dashboard_revision(self, since: datetime, integration_id: str | None = None) -> str:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT
+                  (SELECT md5(string_agg(job_id || ':' || xmin::text, ',' ORDER BY job_id))
+                   FROM cp_jobs WHERE job_type <> 'protection.bulk'
+                     AND (%s::text IS NULL OR integration_id = %s)) AS jobs,
+                  (SELECT md5(string_agg(item.job_item_id || ':' || item.xmin::text, ',' ORDER BY item.job_item_id))
+                   FROM cp_job_items item JOIN cp_jobs job ON job.job_id = item.job_id
+                   WHERE job.job_type <> 'protection.bulk'
+                     AND (item.updated_at >= %s OR item.completed_at IS NULL)
+                     AND (%s::text IS NULL OR job.integration_id = %s)) AS items
+            """, (integration_id, integration_id, since, integration_id, integration_id))
+            row = cur.fetchone()
+        return str(row["jobs"]) + ":" + str(row["items"])
+
+    def scan_result_revisions(self, job_ids: list[str]) -> dict[str, str]:
+        if not job_ids:
+            return {}
+        # xmin changes on every row update, including updates from transactions
+        # that commit out of timestamp order. No stage JSON needs decoding.
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("""
+                SELECT job_id,
+                       md5(string_agg(job_item_id || ':' || xmin::text, ',' ORDER BY job_item_id)) AS revision
+                FROM cp_job_items
+                WHERE job_id = ANY(%s)
+                GROUP BY job_id
+            """, (job_ids,))
+            revisions = {row["job_id"]: row["revision"] for row in cur.fetchall()}
+        return {job_id: revisions.get(job_id, "empty") for job_id in job_ids}
 
     def list_jobs(
         self,
@@ -218,6 +333,21 @@ class PostgresJobRepository(JobRepository):
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(query, tuple(params))
             return [JobItemRecord.model_validate(row) for row in cur.fetchall()]
+
+    def has_pending_publish_error(self, job_id: str) -> bool:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM cp_job_items
+                    WHERE job_id = %s AND state = 'publish_pending'
+                      AND error_json IS NOT NULL
+                      AND error_json NOT IN ('null'::jsonb, '{}'::jsonb)
+                ) AS has_error
+                """,
+                (job_id,),
+            )
+            return bool(cur.fetchone()["has_error"])
 
     def get_job_item(self, job_item_id: str) -> JobItemRecord | None:
         with self._connect() as conn, conn.cursor() as cur:

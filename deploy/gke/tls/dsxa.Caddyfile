@@ -1,0 +1,32 @@
+{
+    admin off
+    auto_https disable_redirects
+    servers {
+        protocols h1 h2
+    }
+}
+
+http://dsxa.35.199.53.28.nip.io {
+    respond "Not found." 404
+}
+
+https://dsxa.35.199.53.28.nip.io {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            disable_tlsalpn_challenge
+        }
+    }
+    @approved remote_ip 35.146.207.39/32 34.45.24.180/32 132.147.145.244/32
+    handle @approved {
+        reverse_proxy dsxa-scanner:5000
+    }
+    handle {
+        respond "Forbidden" 403
+    }
+}
+
+http://:8080 {
+    respond /healthz "ok" 200
+    respond 404
+}

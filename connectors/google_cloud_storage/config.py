@@ -5,7 +5,7 @@ from typing import Optional
 from pydantic import AliasChoices, Field, HttpUrl
 
 from connectors.framework.base_config import BaseConnectorConfig
-from shared.dev_env import load_devenv
+from shared.dev_env import load_devenv, _default_external_env_path
 from shared.models.connector_models import ItemActionEnum
 
 
@@ -152,26 +152,6 @@ class ConfigManager:
                 return None
 
     @classmethod
-    def _normalize_credentials_path(
-        cls,
-        config: GoogleCloudStorageConnectorConfig,
-    ) -> GoogleCloudStorageConnectorConfig:
-        creds_value = str(getattr(config, "google_application_credentials", "") or "").strip()
-        if not creds_value:
-            return config
-        creds_path = Path(creds_value).expanduser()
-        if not creds_path.is_absolute():
-            env_file = cls._effective_env_file()
-            if env_file is not None:
-                creds_path = (env_file.parent / creds_path).resolve()
-            else:
-                creds_path = creds_path.resolve()
-        normalized = str(creds_path)
-        if normalized == creds_value:
-            return config
-        return config.model_copy(update={"google_application_credentials": normalized})
-
-    @classmethod
     def _is_local_env_file(cls, env_file: Path) -> bool:
         try:
             local_root = (Path.home() / ".dsx-connect-local").resolve()
@@ -231,22 +211,40 @@ class ConfigManager:
         return True, str(env_file)
 
     @classmethod
+    def _read_config(cls) -> GoogleCloudStorageConnectorConfig:
+        """Keep legacy dev settings loading, but never export credential aliases."""
+        aliases = ("GOOGLE_APPLICATION_CREDENTIALS", "DSXCONNECTOR_GOOGLE_APPLICATION_CREDENTIALS",
+                   "DSXCONNECTOR_GCS_CREDENTIALS_FILE", "GCS_CREDENTIALS_FILE")
+        default = Path(__file__).with_name('.dev.env')
+        env_file = cls._effective_env_file() or _default_external_env_path(default) or default
+        load_devenv(default, exclude_keys=frozenset(aliases))
+        settings = GoogleCloudStorageConnectorConfig()
+        from_env_file = False
+        if not any(os.getenv(key) for key in aliases) and env_file.exists():
+            from dotenv import dotenv_values
+            values = dotenv_values(env_file)
+            value = next((values.get(key) for key in aliases if values.get(key)), None)
+            if value:
+                settings = settings.model_copy(update={"google_application_credentials": value})
+                from_env_file = True
+        value = settings.google_application_credentials
+        if value:
+            path = Path(value).expanduser()
+            if not path.is_absolute():
+                source = env_file if from_env_file else cls._effective_env_file()
+                path = ((source.parent / path) if source else path).resolve()
+            settings = settings.model_copy(update={"google_application_credentials": str(path)})
+        return settings
+
+    @classmethod
     def get_config(cls) -> GoogleCloudStorageConnectorConfig:
         if cls._config is None:
-            load_devenv(Path(__file__).with_name('.dev.env'))
-            cls._config = cls._normalize_credentials_path(GoogleCloudStorageConnectorConfig())
-            if cls._config.google_application_credentials:
-                os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = cls._config.google_application_credentials
+            cls._config = cls._read_config()
         return cls._config
 
     @classmethod
     def reload_config(cls) -> GoogleCloudStorageConnectorConfig:
-        load_devenv(Path(__file__).with_name('.dev.env'))
-        cls._config = cls._normalize_credentials_path(GoogleCloudStorageConnectorConfig())
-        if cls._config.google_application_credentials:
-            os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = cls._config.google_application_credentials
-        else:
-            os.environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+        cls._config = cls._read_config()
         return cls._config
 
 

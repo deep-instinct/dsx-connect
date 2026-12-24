@@ -1,0 +1,38 @@
+image:
+  repository: gcr.io/se-project-388112/aws-s3-connector
+  tag: lab-20261217-gke2
+replicaCount: 1
+workers: 1
+env:
+  LOG_LEVEL: info
+  DSXCONNECTOR_APP_ENV: prod
+  DSXCONNECTOR_DISPLAY_NAME: AWS S3 (GKE)
+  DSXCONNECTOR_REGISTER_WITH_CORE: 'false'
+  DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: 'true'
+  DSXCONNECTOR_DSX_CONNECT_URL: http://dsx-connect-api:8091
+  DSXCONNECTOR_INSTANCE_ID: aws-gke-bench-1
+  DSXCONNECTOR_PLATFORM: s3
+  DSXCONNECTOR_PLATFORM_KEY: '511569469187'
+  DSXCONNECTOR_ASSET: ''
+  DSXCONNECTOR_FILTER: ''
+  DSXCONNECTOR_MONITOR: 'false'
+  DSXCONNECTOR_ITEM_ACTION: nothing
+  DSXCONNECTOR_DATA_DIR: /app/data
+secrets:
+  name: aws-storage-credentials
+envSecretRefs: [aws-storage-credentials]
+dataVolume:
+  enabled: true
+  mountPath: /app/data
+  persistence:
+    enabled: true
+    size: 1Gi
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+    ephemeral-storage: 1Gi
+  limits:
+    cpu: '1'
+    memory: 1Gi
+    ephemeral-storage: 2Gi

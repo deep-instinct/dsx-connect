@@ -118,3 +118,67 @@ async def test_item_action_movetag_uses_requested_destination_filename(monkeypat
         ("tag", "container-a", "scan/eicar.txt", {"Verdict": "Malicious"}),
         ("move", "container-a", "scan/eicar.txt", "container-a", "quarantine/eicar.txt_c23bbf85bc"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_scoped_listing_uses_provider_prefix_cursor_and_quarantine_exclusion(monkeypatch):
+    from types import SimpleNamespace
+    import connectors.azure_blob_storage.azure_blob_storage_connector as ac
+    monkeypatch.setattr(ac.config, "asset_container", "lg-test-01")
+    monkeypatch.setattr(ac.config, "asset_prefix_root", "")
+    monkeypatch.setattr(ac.config, "filter", "")
+    calls = {}
+    class Pages:
+        continuation_token = "next"
+        def __iter__(self): return self
+        def __next__(self):
+            return [SimpleNamespace(name="staging/report.pdf", size=607),
+                    SimpleNamespace(name="staging/di-quarantine/old.pdf", size=607)]
+    class Listing:
+        def by_page(self, continuation_token=None):
+            calls["cursor"] = continuation_token
+            return Pages()
+    class Container:
+        def list_blobs(self, **kwargs):
+            calls.update(kwargs)
+            return Listing()
+    class Service:
+        def get_container_client(self, container):
+            calls["container"] = container
+            return Container()
+    monkeypatch.setattr(ac.abs_client, "service_client", Service())
+    r = await ac.object_listing_handler("lg-test-01/staging", 10, "previous", protection_policy={})
+    assert calls == {"container":"lg-test-01", "name_starts_with":"staging/", "results_per_page":10, "cursor":"previous"}
+    assert [o.identity for o in r.objects] == ["lg-test-01/staging/report.pdf"]
+    assert r.next_cursor == "next" and r.selection_applied
+    assert not (await ac.object_listing_handler("other/staging")).unsupported
+    assert ac._blob_reference("azblob://other/staging/a%20b.pdf") == ("other", "staging/a b.pdf")
+
+
+@pytest.mark.asyncio
+async def test_item_action_uses_explicit_container(monkeypatch):
+    import connectors.azure_blob_storage.azure_blob_storage_connector as ac
+    monkeypatch.setattr(ac.config, "asset_container", "lg-test-01")
+    monkeypatch.setattr(ac.config, "asset_prefix_root", "")
+    monkeypatch.setattr(ac, "_resolve_requested_item_action", lambda req: (ItemActionEnum.TAG, None, None, {"dsxa_verdict":"Benign"}))
+    calls = []
+    monkeypatch.setattr(ac.abs_client, "key_exists", lambda container, path: True)
+    monkeypatch.setattr(ac.abs_client, "tag_blob", lambda container, path, tags: calls.append((container, path, tags)))
+    await ac.item_action_handler(ScanRequestModel(location="azblob://lg-test-02/staging/report.pdf", metainfo="lg-test-02/staging/report.pdf"))
+    assert calls == [("lg-test-02", "staging/report.pdf", {"dsxa_verdict":"Benign"})]
+
+
+@pytest.mark.asyncio
+async def test_read_uses_selected_container_and_decodes_blob_name(monkeypatch):
+    import io
+    import connectors.azure_blob_storage.azure_blob_storage_connector as ac
+    monkeypatch.setattr(ac.config, "asset_container", "lg-test-01")
+    monkeypatch.setattr(ac.config, "asset_prefix_root", "")
+    monkeypatch.setattr(ac.abs_client, "is_configured", lambda: True)
+    calls = []
+    def stream(container, path, **kwargs):
+        calls.append((container,path))
+        return io.BytesIO(b"test"),4
+    monkeypatch.setattr(ac.abs_client, "get_blob_stream", stream)
+    await ac.read_file_handler(ScanRequestModel(location="azblob://lg-test-02/%23test.pdf",metainfo="#test.pdf"))
+    assert calls == [("lg-test-02", "#test.pdf")]

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit, parse_qs
 
 import pytest
+from httpx import Timeout
 
 
 class _DummyResponse:
@@ -41,7 +42,7 @@ async def test_async_client_params_in_url_without_hmac(monkeypatch):
 
     import dsx_connect_v1.connectors.client as client_mod
     # Patch httpx.AsyncClient used in the client module
-    stub_httpx = types.SimpleNamespace(AsyncClient=_StubAsyncClient)
+    stub_httpx = types.SimpleNamespace(AsyncClient=_StubAsyncClient, Timeout=Timeout)
     monkeypatch.setattr(client_mod, "httpx", stub_httpx, raising=True)
     importlib.reload(client_mod)  # ensure DEV computed from reloaded config
 
@@ -66,7 +67,7 @@ async def test_async_client_params_and_hmac(monkeypatch):
     importlib.reload(cfg)
 
     import dsx_connect_v1.connectors.client as client_mod
-    stub_httpx = types.SimpleNamespace(AsyncClient=_StubAsyncClient)
+    stub_httpx = types.SimpleNamespace(AsyncClient=_StubAsyncClient, Timeout=Timeout)
     monkeypatch.setattr(client_mod, "httpx", stub_httpx, raising=True)
     importlib.reload(client_mod)
 

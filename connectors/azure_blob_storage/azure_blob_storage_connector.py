@@ -6,6 +6,7 @@ from starlette.responses import StreamingResponse, JSONResponse
 from connectors.azure_blob_storage.azure_blob_storage_client import AzureBlobClient
 from connectors.framework.dsx_connector import DSXConnector, _SCAN_ENQ_COUNTER, apply_requested_action_config_update, resolve_item_action_request
 from shared.models.connector_models import (
+    ObjectListingItem, ObjectListingResponse,
     AssetDiscoveryItem,
     AssetDiscoveryResponse,
     ScanRequestModel,
@@ -42,6 +43,9 @@ except Exception:
 connector = DSXConnector(config)
 
 abs_client = AzureBlobClient()
+_monitor_task = None
+_monitor = None
+_monitor_queues = []
 
 
 def _resolve_requested_item_action(scan_request: ScanRequestModel) -> tuple[ItemActionEnum, str | None, str | None, dict[str, str]]:
@@ -79,6 +83,20 @@ def _normalize_blob_location(location: str) -> str:
     return normalized
 
 
+def _blob_reference(location: str) -> tuple[str, str]:
+    if location.startswith("azblob://"):
+        from urllib.parse import urlsplit, unquote
+        parsed = urlsplit(location)
+        container, key = parsed.netloc, unquote(parsed.path.lstrip("/"))
+        if not container or not key:
+            raise ValueError("invalid_blob_reference")
+        if config.asset_prefix_root and (container != config.asset_container or
+                not key.startswith(config.asset_prefix_root.strip("/") + "/")):
+            raise ValueError("blob_outside_configured_root")
+        return container, key
+    return config.asset_container, _normalize_blob_location(location)
+
+
 def _matches_asset_filter(value: str, *, mode: str | None, needle: str | None) -> bool:
     if not mode or not needle:
         return True
@@ -96,7 +114,7 @@ def _matches_asset_filter(value: str, *, mode: str | None, needle: str | None) -
     return True
 
 
-@connector.asset_discovery
+@connector.asset_discovery(path=lambda asset: asset.selector)
 async def asset_discovery_handler(
     asset_type: str = "bucket",
     source: str = "configured_asset",
@@ -226,6 +244,33 @@ async def startup_event(base: ConnectorInstanceModel) -> ConnectorInstanceModel:
         )
     dsx_logging.info(f"{base.name} startup completed.")
 
+    global _monitor_task, _monitor, _monitor_queues
+    if config.monitor:
+        if not config.azure_event_queue or not config.azure_event_source_resource_id or not config.azure_event_poison_queue:
+            raise ValueError("Azure monitoring requires an Event Grid source and event/poison queue names")
+        from azure.storage.queue.aio import QueueClient
+        from connectors.azure_blob_storage.queue_monitor import AzureQueueMonitor
+        connection = os.environ.get("AZURE_STORAGE_CONNECTION_STRING", "")
+        queue = QueueClient.from_connection_string(connection, config.azure_event_queue)
+        poison = QueueClient.from_connection_string(connection, config.azure_event_poison_queue)
+        _monitor_queues = [queue, poison]
+        _monitor = AzureQueueMonitor(queue, poison, connector.enabled_monitor_scopes,
+            connector.scan_file_request_batch, os.environ.get("DSXCONNECTOR_DATA_DIR", "/app/data"),
+            account=abs_client.service_client.account_name, resource_id=config.azure_event_source_resource_id,
+            configured_root=(config.asset_container + "/" + config.asset_prefix_root) if config.asset_prefix_root else "",
+            restriction=config.protection_restriction, legacy_filter=config.filter)
+        async def consume_events():
+            while True:
+                try:
+                    count = await _monitor.poll_once()
+                    if count:
+                        dsx_logging.info("Azure Event Grid monitor queued %s file(s)", count)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    dsx_logging.warning("Azure queue monitor failed: %s", type(exc).__name__)
+                await asyncio.sleep(config.azure_monitor_interval_seconds)
+        _monitor_task = asyncio.create_task(consume_events())
     prefix_disp = f"/{config.asset_prefix_root}" if getattr(config, 'asset_prefix_root', '') else ""
     base.meta_info = f"ABS container: {config.asset_container}{prefix_disp}, filter: {config.filter or '(none)'}"
     return base
@@ -242,7 +287,58 @@ async def shutdown_event():
     Returns:
         None
     """
+    if _monitor_task:
+        _monitor_task.cancel()
+        try:
+            await _monitor_task
+        except asyncio.CancelledError:
+            pass
+    if _monitor:
+        _monitor.close()
+    for queue in _monitor_queues:
+        await queue.close()
     dsx_logging.info(f"Shutting down connector {connector.connector_id}")
+
+
+@connector.object_listing
+async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str | None = None,
+                                 *, protection_policy: dict | None = None) -> ObjectListingResponse:
+    """Enumerate one provider page under a literal container/prefix root."""
+    from urllib.parse import quote
+    from shared.protection.filters import EffectiveSelection
+    requested = (scope or config.asset or "").strip("/")
+    container, _, prefix = requested.partition("/")
+    if not container or (config.asset_prefix_root and container != config.asset_container):
+        return ObjectListingResponse(scope=requested, status="unsupported_scope", unsupported=True,
+                                     message="scope_not_served_by_connector")
+    configured_prefix = (config.asset_prefix_root or "").strip("/")
+    if configured_prefix and not (prefix == configured_prefix or prefix.startswith(configured_prefix + "/")):
+        return ObjectListingResponse(scope=requested, status="unsupported_scope", unsupported=True,
+                                     message="scope_outside_configured_root")
+    selection = EffectiveSelection(protection_policy, restriction=config.filter)
+    provider_prefix = prefix + "/" if prefix else ""
+    def fetch_page():
+        abs_client._require_client()
+        pages = abs_client.service_client.get_container_client(container).list_blobs(
+            name_starts_with=provider_prefix, results_per_page=max(1, min(limit, 5000))).by_page(continuation_token=cursor)
+        page = next(pages, [])
+        result = []
+        for blob in page:
+            key = blob.name
+            relative = key[len(provider_prefix):] if provider_prefix else key
+            if key.endswith("/") or not selection.allows(relative, repository_path=key):
+                continue
+            result.append(ObjectListingItem(identity=f"{container}/{key}", location=f"azblob://{container}/{quote(key, safe='/')}",
+                display_name=relative, size_in_bytes=blob.size,
+                metadata={"provider":"azure_blob", "container":container}))
+        return result, pages.continuation_token
+    try:
+        objects, next_cursor = await asyncio.to_thread(fetch_page)
+        return ObjectListingResponse(scope=requested, objects=objects, next_cursor=next_cursor,
+                                     selection_applied=protection_policy is not None)
+    except Exception as exc:
+        dsx_logging.warning("Azure scoped listing failed: %s", type(exc).__name__)
+        return ObjectListingResponse(scope=requested, status="error", message="azure_object_listing_failed")
 
 
 @connector.full_scan
@@ -412,44 +508,44 @@ async def item_action_handler(scan_event_queue_info: ScanRequestModel) -> ItemAc
         SimpleResponse: A response indicating that the remediation action was performed successfully,
             or an error if the action is not implemented.
     """
-    file_path = _normalize_blob_location(scan_event_queue_info.location)
+    container, file_path = _blob_reference(scan_event_queue_info.location)
     requested_action, target_prefix, target_filename, requested_tags = _resolve_requested_item_action(scan_event_queue_info)
-    if not abs_client.key_exists(config.asset_container, file_path):
+    if not abs_client.key_exists(container, file_path):
         return ItemActionStatusResponse(status=StatusResponseEnum.ERROR, item_action=requested_action,
                                         message="Item action failed.",
-                                        description=f"File does not exist at {config.asset_container}: {file_path}")
+                                        description=f"File does not exist at {container}: {file_path}")
 
     if requested_action == ItemActionEnum.DELETE:
-        abs_client.delete_blob(config.asset_container, file_path)
+        abs_client.delete_blob(container, file_path)
         return ItemActionStatusResponse(status=StatusResponseEnum.SUCCESS, item_action=requested_action,
                                         message="File deleted.",
-                                        description=f"File deleted from {config.asset_container}: {file_path}")
+                                        description=f"File deleted from {container}: {file_path}")
     elif requested_action == ItemActionEnum.MOVE:
         if not target_prefix:
             return ItemActionStatusResponse(status=StatusResponseEnum.ERROR, item_action=requested_action,
                                             message="Item action failed.",
                                             description="Move action requires a destination path.")
         dest_key = _resolve_destination_key(file_path, target_prefix=target_prefix, target_filename=target_filename)
-        abs_client.move_blob(config.asset_container, file_path, config.asset_container, dest_key)
+        abs_client.move_blob(container, file_path, container, dest_key)
         return ItemActionStatusResponse(status=StatusResponseEnum.SUCCESS, item_action=requested_action,
                                         message="File moved.",
-                                        description=f"File moved from {config.asset_container}: {file_path} to {dest_key}")
+                                        description=f"File moved from {container}: {file_path} to {dest_key}")
     elif requested_action == ItemActionEnum.TAG:
-        abs_client.tag_blob(config.asset_container, file_path, requested_tags)
+        abs_client.tag_blob(container, file_path, requested_tags)
         return ItemActionStatusResponse(status=StatusResponseEnum.SUCCESS, item_action=requested_action,
                                         message="File tagged.",
-                                        description=f"File tagged at {config.asset_container}: {file_path}")
+                                        description=f"File tagged at {container}: {file_path}")
     elif requested_action == ItemActionEnum.MOVE_TAG:
         if not target_prefix:
             return ItemActionStatusResponse(status=StatusResponseEnum.ERROR, item_action=requested_action,
                                             message="Item action failed.",
                                             description="Move/tag action requires a destination path.")
-        abs_client.tag_blob(config.asset_container, file_path, requested_tags)
+        abs_client.tag_blob(container, file_path, requested_tags)
         dest_key = _resolve_destination_key(file_path, target_prefix=target_prefix, target_filename=target_filename)
-        abs_client.move_blob(config.asset_container, file_path, config.asset_container, dest_key)
+        abs_client.move_blob(container, file_path, container, dest_key)
         return ItemActionStatusResponse(status=StatusResponseEnum.SUCCESS, item_action=requested_action,
                                         message="File tagged and moved",
-                                        description=f"File moved from {config.asset_container}: {file_path} to {dest_key} and tagged.")
+                                        description=f"File moved from {container}: {file_path} to {dest_key} and tagged.")
 
     return ItemActionStatusResponse(status=StatusResponseEnum.NOTHING, item_action=requested_action,
                                     message="Item action did nothing or not implemented")
@@ -503,9 +599,9 @@ async def read_file_handler(scan_event_queue_info: ScanRequestModel) -> StatusRe
                 status_code=503,
             )
         started = time.perf_counter()
-        file_path = _normalize_blob_location(scan_event_queue_info.location)
+        container, file_path = _blob_reference(scan_event_queue_info.location)
         file_stream, size_bytes = abs_client.get_blob_stream(
-            config.asset_container,
+            container,
             file_path,
             max_concurrency=getattr(config, "download_max_concurrency", 8),
         )

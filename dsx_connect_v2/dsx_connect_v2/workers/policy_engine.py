@@ -63,7 +63,7 @@ def _effective_policy_verdict(policy_config: PolicyRuntimeConfig, raw_verdict: s
     normalized = _normalized_verdict(raw_verdict)
     if normalized in {"malicious", "suspicious", "benign"}:
         return normalized
-    if normalized in {"non-compliant", "non_compliant", "noncompliant"}:
+    if normalized in {"non-compliant", "non compliant", "non_compliant", "noncompliant"}:
         return "malicious" if policy_config.non_compliant_treatment == "treat_as_malicious" else "benign"
     if normalized in {"not scanned", "not_scanned", "notscanned"}:
         return "malicious" if policy_config.not_scanned_treatment == "treat_as_malicious" else "benign"
@@ -169,8 +169,19 @@ def _file_type_tokens(handoff: PolicyHandoffRequest) -> set[str]:
 
 
 def _non_compliance_match(policy_config: PolicyRuntimeConfig, handoff: PolicyHandoffRequest) -> str | None:
+    verdict = _normalized_verdict(handoff.scan_result.verdict)
+    if verdict == "malicious":
+        return None
+    if verdict in {"non-compliant", "non compliant", "non_compliant", "noncompliant"}:
+        # Preserve legacy treat-as-malicious policies without a category action.
+        if (policy_config.verdict_actions or {}).get("non_compliant") or (policy_config.non_compliance or {}).get("action"):
+            return "dsxa_non_compliant"
+        return None
     if not isinstance(policy_config.non_compliance, dict):
         return None
+    reason = str(handoff.scan_result.verdict_details.get("reason") or "").strip().casefold()
+    if policy_config.non_compliance.get("block_encrypted") is True and reason == "encrypted file":
+        return "encrypted_file"
     blocked = {str(value).strip().lower() for value in policy_config.non_compliance.get("blocked_file_types", [])}
     if not blocked:
         return None
@@ -299,9 +310,9 @@ async def stub_policy_engine(handoff: PolicyHandoffRequest) -> PolicyHandoffDeci
     effective_verdict = _effective_policy_verdict(policy_config, handoff.scan_result.verdict)
     non_compliance_reason = _non_compliance_match(policy_config, handoff)
     not_scanned_action = _configured_action(policy_config, "not_scanned")
-    if non_compliance_reason and _configured_action(policy_config, "non_compliant") != "detect_only":
-        effective_verdict = "malicious"
-    if _normalized_verdict(handoff.scan_result.verdict) in {"not scanned", "not_scanned", "notscanned"} and not_scanned_action != "detect_only":
+    if non_compliance_reason:
+        effective_verdict = "malicious" if _configured_action(policy_config, "non_compliant") != "detect_only" else "benign"
+    if not non_compliance_reason and _normalized_verdict(handoff.scan_result.verdict) in {"not scanned", "not_scanned", "notscanned"} and not_scanned_action != "detect_only":
         effective_verdict = "malicious"
     explicit = item_payload.get("policyDecision") or item_payload.get("policy_decision")
     if explicit:
@@ -321,7 +332,7 @@ async def stub_policy_engine(handoff: PolicyHandoffRequest) -> PolicyHandoffDeci
             _configured_action(policy_config, "non_compliant"),
             target_source="non_compliance",
         )
-    if not remediation_plan and _normalized_verdict(handoff.scan_result.verdict) in {"not scanned", "not_scanned", "notscanned"}:
+    if not remediation_plan and not non_compliance_reason and _normalized_verdict(handoff.scan_result.verdict) in {"not scanned", "not_scanned", "notscanned"}:
         remediation_plan = _remediation_plan_for_action(
             policy_config,
             not_scanned_action,
@@ -348,9 +359,11 @@ async def stub_policy_engine(handoff: PolicyHandoffRequest) -> PolicyHandoffDeci
     )
     policy_reason = None
     if non_compliance_reason:
-        policy_reason = f"blocked_file_type:{non_compliance_reason}"
-    elif _normalized_verdict(handoff.scan_result.verdict) in {"not scanned", "not_scanned", "notscanned"} and not_scanned_action != "detect_only":
+        policy_reason = non_compliance_reason if non_compliance_reason in {"dsxa_non_compliant", "encrypted_file"} else f"blocked_file_type:{non_compliance_reason}"
+    elif not non_compliance_reason and _normalized_verdict(handoff.scan_result.verdict) in {"not scanned", "not_scanned", "notscanned"} and not_scanned_action != "detect_only":
         policy_reason = "not_scanned_action"
+    if remediation_plan and policy_reason:
+        decision.remediation_plan = {**remediation_plan, "policyReason": policy_reason}
     return _build_stub_handoff_decision(
         handoff,
         decision,

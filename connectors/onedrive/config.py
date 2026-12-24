@@ -5,10 +5,15 @@ from typing import Optional
 from pydantic import Field, HttpUrl, AliasChoices, SecretStr
 
 from connectors.framework.base_config import BaseConnectorConfig
+from shared.auth.entra import EntraAuthSettings
 from shared.dev_env import load_devenv
 
 
 class OneDriveConnectorConfig(BaseConnectorConfig):
+    repository_auth: EntraAuthSettings | None = Field(
+        default=None, description="Shared authentication settings; legacy Entra fields remain supported.",
+    )
+
     name: str = "onedrive-connector"
 
     connector_url: HttpUrl = Field(

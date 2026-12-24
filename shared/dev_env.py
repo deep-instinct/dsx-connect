@@ -35,7 +35,8 @@ def _default_external_env_path(default_path: Optional[Path]) -> Optional[Path]:
 
 
 def load_devenv(default_path: Optional[Path] = None,
-                env_var: str = "DSXCONNECTOR_ENV_FILE") -> None:
+                env_var: str = "DSXCONNECTOR_ENV_FILE",
+                *, exclude_keys: frozenset[str] = frozenset()) -> None:
     """
     Lightweight loader for a development-only env file.
 
@@ -43,6 +44,7 @@ def load_devenv(default_path: Optional[Path] = None,
     - Else, if `default_path` is provided and exists, use it.
     - Parses simple KEY=VALUE lines, ignores blanks/comments.
     - Populates os.environ ONLY for keys that are not already set.
+    - exclude_keys lets consumers keep credential references out of process globals.
     """
     path_str = os.getenv(env_var)
     if path_str:
@@ -69,7 +71,7 @@ def load_devenv(default_path: Optional[Path] = None,
             key, val = s.split("=", 1)
             key = key.strip()
             val = val.strip().strip('"').strip("'")
-            if key and (key not in os.environ or os.environ.get(key, "") == ""):
+            if key and key not in exclude_keys and (key not in os.environ or os.environ.get(key, "") == ""):
                 os.environ[key] = val
                 applied += 1
 

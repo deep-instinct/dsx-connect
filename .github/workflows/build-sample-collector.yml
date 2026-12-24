@@ -1,0 +1,162 @@
+name: Build Sample Collector
+
+on:
+  push:
+    paths:
+      - 'sample_collector_app/**'
+      - 'dsxa_sdk_py/**'
+      - '.github/workflows/build-sample-collector.yml'
+  pull_request:
+    paths:
+      - 'sample_collector_app/**'
+      - 'dsxa_sdk_py/**'
+      - '.github/workflows/build-sample-collector.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sample-collector-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Resolve and validate app version
+        id: version
+        run: python sample_collector_app/desktop/release_version.py --github-output
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    needs: version
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+            machine: x86_64
+          - runner: macos-15
+            arch: arm64
+            machine: arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: sample_collector_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify build architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.machine }}
+        run: python -c 'import os, platform; assert platform.machine() == os.environ["EXPECTED_ARCH"], platform.machine()'
+      - name: Build Mac app with the sibling SDK
+        run: bash desktop/build_mac.sh
+      - name: Test runtime and hash parser
+        run: |
+          .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+          node --test tests/test_hash_import.mjs
+          .venv/bin/python -m pip check
+      - name: Verify bundled SDK, launch, and signing
+        run: |
+          .venv/bin/python desktop/verify_bundle.py --archive build/se_tools/PYZ-00.pyz
+          codesign --verify --deep --strict 'dist/Sample Collector.app'
+          .venv/bin/python desktop/verify_bundle.py --executable 'dist/Sample Collector.app/Contents/MacOS/Sample Collector'
+      - name: Package app preserving bundle permissions and links
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+          APP_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p release
+          archive="SampleCollector-${APP_VERSION}-macos-${APP_ARCH}.zip"
+          ditto -c -k --sequesterRsrc --keepParent 'dist/Sample Collector.app' "release/$archive"
+          (cd release && shasum -a 256 "$archive" > "$archive.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SampleCollector-${{ needs.version.outputs.version }}-macos-${{ matrix.arch }}
+          path: sample_collector_app/release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows x64 MSI
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build executable and MSI with the sibling SDK
+        shell: pwsh
+        env:
+          INSTALLER_VERSION: ${{ needs.version.outputs.version }}
+        run: ./sample_collector_app/desktop/build_windows.ps1 -Version $env:INSTALLER_VERSION
+      - name: Test runtime, hash parser, and frozen SDK
+        working-directory: sample_collector_app
+        shell: pwsh
+        run: |
+          ./.venv-windows/Scripts/python.exe -m unittest discover -s tests -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Python tests failed' }
+          node --test tests/test_hash_import.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Hash parser tests failed' }
+          ./.venv-windows/Scripts/python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed' }
+          ./.venv-windows/Scripts/python.exe desktop/verify_bundle.py --archive build/windows/sample_collector/PYZ-00.pyz
+          if ($LASTEXITCODE -ne 0) { throw 'Frozen SDK check failed' }
+      - name: Verify MSI install, installed app startup, and uninstall
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem sample_collector_app/dist/windows/*.msi).FullName
+          $log = Join-Path $env:RUNNER_TEMP 'sample-collector-install.log'
+          $result = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+          if ($result.ExitCode -notin @(0,3010)) { Get-Content $log -Tail 80; throw "Install failed: $($result.ExitCode)" }
+          try {
+            $exe = Join-Path $env:ProgramFiles 'Sample Collector/Sample Collector.exe'
+            & ./sample_collector_app/.venv-windows/Scripts/python.exe ./sample_collector_app/desktop/verify_bundle.py --executable $exe
+            if ($LASTEXITCODE -ne 0) { throw 'Installed app startup check failed' }
+          } finally {
+            $result = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+            if ($result.ExitCode -notin @(0,3010)) { throw "Uninstall failed: $($result.ExitCode)" }
+          }
+      - name: Checksum MSI
+        shell: pwsh
+        run: |
+          Get-ChildItem sample_collector_app/dist/windows/*.msi | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)" | Set-Content -Encoding ascii "$($_.FullName).sha256"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SampleCollector-${{ needs.version.outputs.version }}-windows-x64
+          path: |
+            sample_collector_app/dist/windows/*.msi
+            sample_collector_app/dist/windows/*.msi.sha256
+          if-no-files-found: error
+          retention-days: 30

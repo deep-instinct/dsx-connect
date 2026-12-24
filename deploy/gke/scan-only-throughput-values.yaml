@@ -1,0 +1,16 @@
+# Measured GKE scan-only preset, not a universal product default.
+# Applies to the scan worker generally; validate other workflows before use on a shared worker.
+# Helm replaces the entire args list. Preserve other required flags when merging.
+workers:
+  scan:
+    replicaCount: 1
+    args:
+    - --prefetch-count
+    - '16'
+    - --scan-batch-window-size
+    - '16'
+    - --scan-batch-concurrency
+    - '8'
+    - --scan-batch-ack-mode
+    - completed
+    - --scan-batch-trust-items

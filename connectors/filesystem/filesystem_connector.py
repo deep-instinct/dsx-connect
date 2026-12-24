@@ -437,7 +437,56 @@ async def preview_provider(limit: int) -> list[str]:
     return items
 
 
-@connector.asset_discovery
+@connector.object_listing
+async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str | None = None,
+                                 *, protection_policy: dict | None = None):
+    from shared.models.connector_models import ObjectListingItem, ObjectListingResponse
+    from shared.protection.filters import EffectiveSelection
+    configured = _normalize_path(config.asset)
+    root = _normalize_path(scope or config.asset)
+    try:
+        root.relative_to(configured)
+        if not root.is_dir():
+            raise ValueError("not a directory")
+        offset = int(cursor or "0")
+        if offset < 0:
+            raise ValueError("invalid cursor")
+    except (ValueError, OSError):
+        return ObjectListingResponse(scope=scope, status="unsupported_scope", unsupported=True,
+                                     message="scope_outside_configured_root_or_invalid_cursor")
+    selection = EffectiveSelection(protection_policy, restriction=config.filter)
+    def page():
+        objects = []
+        examined = 0
+        for directory, dirs, files in os.walk(root, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if not pathlib.Path(directory, d).is_symlink())
+            for name in sorted(files):
+                path = pathlib.Path(directory, name)
+                if path.is_symlink() or not path.is_file():
+                    continue
+                examined += 1
+                if examined <= offset:
+                    continue
+                if any(_is_under(path, qp) for qp in _quarantine_paths()):
+                    continue
+                relative = path.relative_to(root).as_posix()
+                repository = path.relative_to(configured).as_posix()
+                if not selection.allows(relative, repository_path=repository):
+                    continue
+                objects.append(ObjectListingItem(identity=str(path), location=str(path),
+                    display_name=relative, size_in_bytes=path.stat().st_size))
+                if len(objects) >= max(1, min(limit, 5000)):
+                    return objects, str(examined)
+        return objects, None
+    try:
+        objects, next_cursor = await asyncio.to_thread(page)
+        return ObjectListingResponse(scope=str(root), objects=objects, next_cursor=next_cursor,
+                                     selection_applied=protection_policy is not None)
+    except OSError:
+        return ObjectListingResponse(scope=str(root), status="error", message="filesystem_listing_failed")
+
+
+@connector.asset_discovery(path=lambda asset: "" if asset.metadata.get("relative_path") == "." else asset.metadata["relative_path"])
 async def asset_discovery_handler(
     asset_type: str = "folder",
     source: str = "configured_asset",
@@ -583,11 +632,20 @@ async def item_action_handler(scan_event_queue_info: ScanRequestModel) -> Status
         dsx_logging.debug(f'Item action {requested_action} on {file_path} invoked.')
 
         raw_target = target_path or ""
-        dest_root = pathlib.Path(os.path.expandvars(raw_target)).expanduser()
+        details = (scan_event_queue_info.requested_action.details
+                   if scan_event_queue_info.requested_action else {}) or {}
+        resolved_root = details.get("protected_asset_root") if details.get("destination_resolved") else None
+        dest_root = pathlib.Path(raw_target) if resolved_root else pathlib.Path(os.path.expandvars(raw_target)).expanduser()
         if not dest_root.is_absolute():
             dest_root = (_normalize_path(config.asset) / dest_root).resolve()
         else:
             dest_root = dest_root.resolve()
+        if resolved_root:
+            try:
+                dest_root.relative_to(pathlib.Path(resolved_root).resolve())
+            except ValueError:
+                return ItemActionStatusResponse(status=StatusResponseEnum.ERROR,
+                    message="Quarantine destination is outside the protected asset root.", item_action=requested_action)
         dest_root.mkdir(parents=True, exist_ok=True)
 
         try:

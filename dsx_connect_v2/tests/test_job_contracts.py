@@ -110,4 +110,4 @@ def test_remediation_requested_builds_normalized_connector_request() -> None:
 
     assert connector_request.action == "movetag"
     assert connector_request.destination == {"path": "tenant-quarantine", "filename": "bad.exe_item4"}
-    assert connector_request.tags == {"Verdict": "Malicious"}
+    assert connector_request.tags == {"dsxa_verdict": "Malicious"}

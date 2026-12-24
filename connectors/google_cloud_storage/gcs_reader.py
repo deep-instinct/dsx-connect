@@ -8,8 +8,8 @@ from shared.object_storage import ObjectRef
 
 
 class GCSReader:
-    def __init__(self, client: GCSClient | None = None, *, chunk_size: int = CHUNK_SIZE) -> None:
-        self.client = client or GCSClient()
+    def __init__(self, client: GCSClient, *, chunk_size: int = CHUNK_SIZE) -> None:
+        self.client = client
         self.chunk_size = chunk_size
 
     def validate(self, *, bucket: str | None = None) -> None:

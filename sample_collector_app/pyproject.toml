@@ -9,11 +9,11 @@ description = "Build, scan, and label sample sets from local files and malware r
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "aiofiles==24.1.0", "aiohttp==3.11.9", "colorlog==6.8.2",
-    "fastapi==0.116.1", "pandas==2.2.3", "pydantic==2.11.2",
-    "pydantic-settings==2.8.1", "python-dateutil==2.9.0.post0",
-    "python-multipart==0.0.19", "pyzipper==0.3.6", "starlette==0.41.3",
-    "tinydb==4.8.2", "httpx==0.28.1", "uvicorn==0.46.0", "dsxa-sdk-py>=0.2.7,<0.3",
+    "aiofiles==24.1.0", "aiohttp==3.14.5", "colorlog==6.12.0",
+    "fastapi==0.168.4", "pandas==2.2.3", "pydantic==2.14.4",
+    "pydantic-settings==2.16.4", "python-dateutil==2.9.0.post0",
+    "python-multipart==0.0.37", "pyzipper==0.4.0", "starlette==0.41.3",
+    "tinydb==4.9.0", "httpx==0.29.0", "uvicorn==0.58.0", "dsxa-sdk-py>=0.2.7,<0.3",
 ]
 
 [project.optional-dependencies]

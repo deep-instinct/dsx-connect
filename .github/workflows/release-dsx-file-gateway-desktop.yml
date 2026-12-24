@@ -200,25 +200,25 @@ jobs:
           fetch-depth: 0
 
       - name: Download macOS Intel artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-file-gateway-desktop-macos-x64
           path: dist/release
 
       - name: Download macOS Apple Silicon artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-file-gateway-desktop-macos-arm64
           path: dist/release
 
       - name: Download Linux artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-file-gateway-desktop-linux
           path: dist/release
 
       - name: Download Windows artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dsx-file-gateway-desktop-windows
           path: dist/release

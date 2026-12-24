@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
+import logging
 import uvicorn
 
 from dsx_connect_v2.api.routes.control_plane import router as control_plane_router
@@ -16,6 +17,16 @@ from dsx_connect_v2.jobs.dashboard import DashboardHistoryCache
 from dsx_connect_v2.version import DSX_CONNECT_VERSION
 
 _UI_ASSETS_DIR = Path(__file__).resolve().parent / "ui" / "assets"
+_logger = logging.getLogger(__name__)
+
+
+def _log_backend_bootstrap(name: str, result: object) -> None:
+    backend = getattr(result, "backend", "unknown")
+    detail = getattr(result, "detail", None)
+    if backend == "memory_fallback":
+        _logger.warning("dsx-connect %s auto-fallback to in-memory backend: %s", name, detail)
+    else:
+        _logger.info("dsx-connect %s backend=%s detail=%s", name, backend, detail)
 
 
 def create_app() -> FastAPI:
@@ -35,6 +46,9 @@ def create_app() -> FastAPI:
     app.state.job_service = job_service_bootstrap.service
     app.state.dashboard_history_cache = DashboardHistoryCache()
     app.state.scan_result_cache = ScanResultCache()
+    _log_backend_bootstrap("control-plane", bootstrap)
+    _log_backend_bootstrap("job-bus", job_bus_bootstrap)
+    _log_backend_bootstrap("job-service", job_service_bootstrap)
     app.include_router(health_router, prefix=settings.api_prefix)
     app.include_router(control_plane_router, prefix=settings.api_prefix)
     app.include_router(execution_router, prefix=settings.api_prefix)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from dsx_connect_v2.config import settings
 from dsx_connect_v2.jobs.topology import rabbitmq_topology_summary
@@ -7,11 +7,17 @@ router = APIRouter()
 
 
 @router.get("/health")
-async def health() -> dict:
+async def health(request: Request) -> dict:
+    state = request.app.state
     return {
         "status": "ok",
         "service": settings.service_name,
         "environment": settings.environment,
+        "backends": {
+            "control_plane": getattr(getattr(state, "control_plane_bootstrap", None), "backend", "unknown"),
+            "job_bus": getattr(getattr(state, "job_bus_bootstrap", None), "backend", "unknown"),
+            "job_repository": getattr(getattr(state, "job_service_bootstrap", None), "backend", "unknown"),
+        },
     }
 
 

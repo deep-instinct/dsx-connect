@@ -15,7 +15,7 @@ dependencies = [
   "pydantic-settings>=2.5.0",
   "psycopg[binary]>=3.2.0",
   "python-multipart>=0.0.20",
-  "starlette>=0.41.0,<0.42.0",
+  "starlette>=0.41.0,<1.8.0",
   "typer>=0.12.0",
   "tzdata",
   "uvicorn>=0.32.0",

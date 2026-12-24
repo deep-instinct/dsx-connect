@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import StreamingResponse
 
 import connectors.framework.dsx_connector as connector_framework
@@ -403,7 +404,7 @@ async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str
     )
 
 
-@connector.asset_discovery
+@connector.asset_discovery(path=lambda asset: asset.selector)
 async def asset_discovery_handler(
     asset_type: str = "bucket",
     source: str = "configured_asset",
@@ -780,7 +781,8 @@ async def read_file_handler(scan_event_queue_info: ScanRequestModel) -> StatusRe
     # Read the file content
     try:
         bucket_name, key = _resolve_bucket_and_key_for_request(scan_event_queue_info)
-        body, size_bytes = aws_s3_client.get_object_stream(
+        body, size_bytes = await run_in_threadpool(
+            aws_s3_client.get_object_stream,
             bucket=bucket_name,
             key=key,
         )
@@ -869,6 +871,15 @@ async def repo_check_handler() -> StatusResponse:
     Returns:
         bool: True if the repository connectivity OK, False otherwise.
     """
+    if not config.asset_bucket:
+        try:
+            aws_s3_client.buckets()
+            return StatusResponse(status=StatusResponseEnum.SUCCESS,
+                                  message="S3 bucket discovery connection successful", description="")
+        except Exception as exc:
+            dsx_logging.warning(f"S3 discovery connectivity check failed: {_redact_aws_secret_text(str(exc))}")
+            return StatusResponse(status=StatusResponseEnum.ERROR,
+                                  message="S3 bucket discovery connection failed", description="")
     if aws_s3_client.test_s3_connection(config.asset_bucket):
         return StatusResponse(
             status=StatusResponseEnum.SUCCESS,

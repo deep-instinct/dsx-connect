@@ -1,0 +1,11 @@
+{{- if and .Values.dataVolume.enabled .Values.dataVolume.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "aws-s3-connector.fullname" . }}-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.dataVolume.persistence.size }}
+{{- end }}

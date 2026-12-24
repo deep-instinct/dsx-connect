@@ -666,3 +666,22 @@ async def webhook_handler(event: dict):
         return StatusResponse(status=StatusResponseEnum.SUCCESS, message="Webhook processed")
     except Exception as exc:
         return StatusResponse(status=StatusResponseEnum.ERROR, message=f"Webhook error: {exc}")
+
+
+@connector.asset_discovery(path=lambda asset: asset.metadata["discovery_path"])
+async def asset_discovery_handler(
+    asset_type: str = "folder", source: str = "configured_asset",
+    limit: int = 100, cursor: str | None = None,
+    asset_filter_mode: str | None = None, asset_filter_value: str | None = None,
+):
+    from shared.graph.drive_inventory import discover_drive_assets
+
+    return await discover_drive_assets(client, asset_type, source, limit, cursor,
+                                       asset_filter_mode, asset_filter_value)
+
+
+@connector.object_listing
+async def object_listing_handler(scope: str = "", limit: int = 1000, cursor: str | None = None):
+    from shared.graph.drive_inventory import list_drive_objects
+
+    return await list_drive_objects(client, scope, limit, cursor)

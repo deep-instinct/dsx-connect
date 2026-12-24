@@ -212,6 +212,11 @@ Use native only when the deployment intentionally gives scan workers cloud crede
 
 ## Tune After Baseline
 
+For definitions, code defaults, conservative deployment overrides, and the scope
+of scan-only batching, see [throughput controls and defaults](../../operations/performance-tuning-job-comparisons.md#dsx-connect-2-throughput-controls-and-defaults).
+
+For a measured single-worker comparison, see the [GKE scan-only tuning check](gke-scan-only-tuning-2026-12-17.md).
+
 Take one baseline run before changing concurrency.
 Then change one thing at a time:
 

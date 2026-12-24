@@ -1,0 +1,226 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dsx-console-tls
+  namespace: dsx-connect-bench
+data:
+  Caddyfile: "{\n    admin off\n    auto_https disable_redirects\n    servers {\n\
+    \        protocols h1 h2\n    }\n}\n\nhttp://dsx-connect.136.23.74.73.nip.io {\n\
+    \    respond \"Not found.\" 404\n}\n\nhttps://dsx-connect.136.23.74.73.nip.io\
+    \ {\n    tls {\n        issuer acme {\n            dir https://acme-v02.api.letsencrypt.org/directory\n\
+    \            disable_tlsalpn_challenge\n        }\n    }\n    @office remote_ip\
+    \ 35.146.207.39/32\n    handle @office {\n        reverse_proxy dsx-connect-api:8091\n\
+    \    }\n    handle {\n        respond \"Forbidden\" 403\n    }\n}\n\nhttp://:8080\
+    \ {\n    respond /healthz \"ok\" 200\n    respond 404\n}\n"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dsx-console-tls-data
+  namespace: dsx-connect-bench
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dsx-console-tls
+  namespace: dsx-connect-bench
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: dsx-console-tls
+  template:
+    metadata:
+      labels: *id001
+      annotations:
+        config-sha256: df89f22e0a7a032430317a6322cf8b983f9d56bffdf0e2299f1177209b501c1d
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+      - name: caddy
+        image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        args:
+        - run
+        - --config
+        - /etc/caddy/Caddyfile
+        - --adapter
+        - caddyfile
+        ports:
+        - name: http
+          containerPort: 80
+        - name: https
+          containerPort: 443
+        - name: health
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 100Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+            ephemeral-storage: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+            add:
+            - NET_BIND_SERVICE
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 15
+        volumeMounts:
+        - name: config
+          mountPath: /etc/caddy
+          readOnly: true
+        - name: data
+          mountPath: /data
+        - name: runtime
+          mountPath: /config
+        command:
+        - caddy
+      volumes:
+      - name: config
+        configMap:
+          name: dsx-console-tls
+      - name: data
+        persistentVolumeClaim:
+          claimName: dsx-console-tls-data
+      - name: runtime
+        emptyDir: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dsx-dsxa-tls
+  namespace: dsx-connect-bench
+data:
+  Caddyfile: "{\n    admin off\n    auto_https disable_redirects\n    servers {\n\
+    \        protocols h1 h2\n    }\n}\n\nhttp://dsxa.35.199.53.28.nip.io {\n    respond\
+    \ \"Not found.\" 404\n}\n\nhttps://dsxa.35.199.53.28.nip.io {\n    tls {\n   \
+    \     issuer acme {\n            dir https://acme-v02.api.letsencrypt.org/directory\n\
+    \            disable_tlsalpn_challenge\n        }\n    }\n    @approved remote_ip\
+    \ 35.146.207.39/32 34.45.24.180/32\n    handle @approved {\n        reverse_proxy\
+    \ dsxa-scanner:5000\n    }\n    handle {\n        respond \"Forbidden\" 403\n\
+    \    }\n}\n\nhttp://:8080 {\n    respond /healthz \"ok\" 200\n    respond 404\n\
+    }\n"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dsx-dsxa-tls-data
+  namespace: dsx-connect-bench
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dsx-dsxa-tls
+  namespace: dsx-connect-bench
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: dsx-dsxa-tls
+  template:
+    metadata:
+      labels: *id001
+      annotations:
+        config-sha256: 03ba379d75428f4068140177f26a933498c607dc8010993ea780a37047579f0b
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+      - name: caddy
+        image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        args:
+        - run
+        - --config
+        - /etc/caddy/Caddyfile
+        - --adapter
+        - caddyfile
+        ports:
+        - name: http
+          containerPort: 80
+        - name: https
+          containerPort: 443
+        - name: health
+          containerPort: 8080
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+            ephemeral-storage: 100Mi
+          limits:
+            cpu: '1'
+            memory: 512Mi
+            ephemeral-storage: 1Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+            add:
+            - NET_BIND_SERVICE
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 3
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: health
+          initialDelaySeconds: 15
+        volumeMounts:
+        - name: config
+          mountPath: /etc/caddy
+          readOnly: true
+        - name: data
+          mountPath: /data
+        - name: runtime
+          mountPath: /config
+        command:
+        - caddy
+      volumes:
+      - name: config
+        configMap:
+          name: dsx-dsxa-tls
+      - name: data
+        persistentVolumeClaim:
+          claimName: dsx-dsxa-tls-data
+      - name: runtime
+        emptyDir: {}

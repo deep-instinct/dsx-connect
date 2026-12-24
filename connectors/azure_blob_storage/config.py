@@ -45,6 +45,12 @@ class AzureBlobStorageConnectorConfig(BaseConnectorConfig):
     asset_container: str | None = None
     asset_prefix_root: str = ""
 
+    monitor: bool = False
+    azure_event_queue: str = ""
+    azure_event_poison_queue: str = ""
+    azure_event_source_resource_id: str = ""
+    azure_monitor_interval_seconds: int = Field(default=5, ge=1, le=300)
+
     # Performance tuning
     # Max concurrent scan_file_request enqueues during full scan
     scan_concurrency: int = Field(default=10, description="Max concurrent scan_file_request enqueues during full scan")

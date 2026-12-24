@@ -32,6 +32,10 @@ metadata:
     {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  {{- if .Values.dataVolume.persistence.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "filesystem-connector.name" . }}
@@ -42,6 +46,10 @@ spec:
         app.kubernetes.io/name: {{ include "filesystem-connector.name" . }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      {{- if .Values.dataVolume.persistence.enabled }}
+      securityContext:
+        fsGroup: 1000
+      {{- end }}
       {{- if or .Values.tls.enabled .Values.scanVolume.enabled .Values.quarantineVolume.enabled .Values.dataVolume.enabled }}
       volumes:
         {{- if .Values.tls.enabled }}
@@ -75,13 +83,20 @@ spec:
         {{- end }}
         {{- if .Values.dataVolume.enabled }}
         - name: data-dir
+          {{- if .Values.dataVolume.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "filesystem-connector.fullname" . }}-data
+          {{- else }}
           emptyDir: {}
+          {{- end }}
         {{- end }}
       {{- end }}
       containers:
         - name: {{ include "filesystem-connector.name" . }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
           {{- $workers := (default 1 .Values.workers) }}
           command:
             - "python"

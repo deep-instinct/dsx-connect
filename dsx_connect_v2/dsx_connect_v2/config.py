@@ -78,6 +78,8 @@ class ScannerSettings(BaseSettings):
     transport: ScannerTransport = "binary_stream"
     by_path_poll_interval_seconds: float = 0.05
     by_path_poll_timeout_seconds: float = 900.0
+    http_max_connections: int = Field(default=100, ge=1)
+    http_max_keepalive_connections: int = Field(default=20, ge=0)
 
 
 class ReaderSettings(BaseSettings):
@@ -154,6 +156,7 @@ class AppSettings(BaseSettings):
     api_prefix: str = "/api/v1"
     control_plane_backend: ControlPlaneBackend = "auto"
     job_bus_backend: JobBusBackend = "memory"
+    scan_scheduler_enabled: bool = False
     connector_registration_auth_enabled: bool = False
     connector_enrollment_tokens: str = Field(
         default="",

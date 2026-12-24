@@ -47,3 +47,16 @@ def test_json_secret_values_still_render_credentials_mount() -> None:
     assert "gcp-creds" in rendered
     assert "secretName: \"gcp-sa\"" in rendered
     assert "GOOGLE_APPLICATION_CREDENTIALS" in rendered
+
+
+def test_persistent_data_uses_single_writer_and_writable_disk() -> None:
+    import yaml
+    rendered = _helm_template('--set', 'dataVolume.persistence.enabled=true,resources.requests.cpu=100m')
+    docs = [d for d in yaml.safe_load_all(rendered) if d]
+    deployment = next(d for d in docs if d['kind'] == 'Deployment')
+    spec = deployment['spec']['template']['spec']
+    assert deployment['spec']['strategy']['type'] == 'Recreate'
+    assert spec['securityContext']['fsGroup'] == 1000
+    assert spec['containers'][0]['resources']['requests']['cpu'] == '100m'
+    assert any('persistentVolumeClaim' in v for v in spec['volumes'])
+    assert any(d['kind'] == 'PersistentVolumeClaim' for d in docs)

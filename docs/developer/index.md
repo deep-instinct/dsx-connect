@@ -1,8 +1,14 @@
 # Developer's Guide
 
-This section is for developers integrating DSX scanning into applications and services.
+This section covers developing and releasing DSX-Connect, as well as integrating DSX scanning into applications and services.
 
-## In this guide
+## Build and release DSX-Connect
+
+- [Local builds and testing](../dsx-connect-2/deployment/development.md): build images and validate API-only or full-stack development deployments.
+- [Build and release workflow](../dsx-connect-2/build-and-release-workflow.md): version inputs, validation, CI configuration, and release sequence.
+- [Packaging releases](../dsx-connect-2/packaging-releases.md): image and Helm artifacts, publication, and upgrade checklists.
+
+## Application integration
 
 - [DSXA SDK](dsxa-sdk.md)
 - [Python SDK calls](sdk/python.md)

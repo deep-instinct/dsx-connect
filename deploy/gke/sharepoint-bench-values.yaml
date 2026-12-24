@@ -1,0 +1,44 @@
+image:
+  repository: gcr.io/se-project-388112/sharepoint-connector
+  tag: lab-20261215-remediation2
+fullnameOverride: sharepoint-connector
+workers: 1
+replicaCount: 1
+dataVolume:
+  enabled: true
+  existingClaim: sharepoint-connector-data
+  mountPath: /app/data
+auth_dsxconnect:
+  enabled: false
+  enrollmentSecretName: ''
+secrets:
+  name: sharepoint-credentials
+env:
+  LOG_LEVEL: info
+  DSXCONNECTOR_APP_ENV: prod
+  DSXCONNECTOR_REGISTER_WITH_CORE: 'false'
+  DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: 'true'
+  DSXCONNECTOR_DSX_CONNECT_URL: http://dsx-connect-api:8091
+  DSXCONNECTOR_PLATFORM: sharepoint
+  DSXCONNECTOR_PLATFORM_KEY: d1509054-f881-493e-9d8e-e69932e4e865/sharepoint
+  DSXCONNECTOR_INSTANCE_ID: sharepoint-gke-bench-1
+  DSXCONNECTOR_DISPLAY_NAME: SharePoint — 5dh (GKE)
+  DSXCONNECTOR_VERSION: 2.0.0-gke-remediation-20261215
+  DSXCONNECTOR_SP_HOSTNAME: 5dh.sharepoint.com
+  DSXCONNECTOR_SP_INVENTORY_MODE: tenant
+  DSXCONNECTOR_SP_DISCOVERY_SITES: '[]'
+  DSXCONNECTOR_SP_DISCOVERY_INCLUDE_FOLDERS: 'false'
+  DSXCONNECTOR_ASSET: ''
+  DSXCONNECTOR_SP_WEBHOOK_ENABLED: 'false'
+  DSXCONNECTOR_MONITOR: 'true'
+  DSXCONNECTOR_ITEM_ACTION: nothing
+  DSXCONNECTOR_SP_REMEDIATION_ENABLED: 'true'
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+    ephemeral-storage: 1Gi
+  limits:
+    cpu: '1'
+    memory: 1Gi
+    ephemeral-storage: 2Gi

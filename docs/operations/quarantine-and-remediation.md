@@ -18,6 +18,14 @@ Connectors should normally execute that request using repository-native APIs.
 
 This keeps policy, naming, and quarantine conventions centralized instead of reimplemented per connector.
 
+## Protected asset root
+
+For scoped 2g profile quarantine, a folder such as `di-quarantine` is relative to
+that protected asset root. Two assets sharing a profile each get their own target.
+Selection such as `staging/*` does not change the root. See the current
+[profile quarantine contract](../dsx-connect-2/operations/protection-filters.md#asset-relative-quarantine-destinations).
+Unscoped legacy connector actions retain their existing destination behavior.
+
 ## Default Quarantine Behavior
 
 The default quarantine model is:
@@ -126,3 +134,12 @@ The current direction for supported file-style connectors is:
 Some connectors may still have capability limits around tagging or repository-native move semantics.
 
 When that happens, the connector should return a clear degraded or unsupported outcome rather than silently changing policy behavior.
+
+## Repository metadata tags
+
+When a repository supports the requested tagging action, core supplies
+`dsxa_verdict` with the actual DSXA verdict and `policy_reason` with the rule that
+triggered remediation, when present. For example, a harmless PDF quarantined by
+a file-type rule receives `dsxa_verdict=Benign` and
+`policy_reason=blocked_file_type:pdf`. Quarantine does not imply a malicious
+scanner verdict. Repository capabilities still govern whether tagging is supported.

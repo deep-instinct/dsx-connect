@@ -36,16 +36,13 @@ env:
   # DSXCONNECTOR_DISPLAY_NAME: "Filesystem Connector"
 
   # DSX-Connect registration.
-  # DSX-Connect 2 deployments should set REGISTER_WITH_NG_CONTROL_PLANE=true.
+  # DSX-Connect 2 deployments should set REGISTER_WITH_CONTROL_PLANE=true.
   # DSX-Connect 1.x/core deployments should set REGISTER_WITH_CORE=true.
   DSXCONNECTOR_REGISTER_WITH_CORE: "false"
   DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "false"
 
-  # DSXCONNECTOR_DSX_CONNECT_URL is kept for connector compatibility and 1.x/core use.
-  # DSXCONNECTOR_DSX_CONNECT_V2_URL is used for DSX-Connect 2 registration and heartbeats.
-  # For in-cluster DSX-Connect 2 installs, both usually point at http://dsx-connect-api:8091.
+  # DSXCONNECTOR_DSX_CONNECT_URL is the API base URL for registration, heartbeats, and scan submission.
   # DSXCONNECTOR_DSX_CONNECT_URL: "https://my-dsx-connect.example.com"
-  # DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
 
   # Stable identity for this running connector instance.
   # Changing this value creates a new connector identity in DSX-Connect 2.
@@ -136,6 +133,11 @@ auth_dsxconnect:
 dataVolume:
   enabled: true
   mountPath: "/app/data"
+  persistence:
+    enabled: false
+    size: 1Gi
+
+resources: {}
 
 # Uvicorn concurrency and pod replicas
 # 'workers' = Uvicorn worker processes per pod (in-pod parallelism)

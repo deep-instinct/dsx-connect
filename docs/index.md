@@ -23,6 +23,10 @@
 ![DSX-Connect connects repositories and applications to enterprise-controlled scanning, policy, and file handling](assets/diagrams/homepage-concept-dark.svg#only-dark)
 <hr style="margin: 32px 0 24px 0; border: none; border-top: 1px solid rgba(0,0,0,0.1);" />
 
+## From Scanner to Protection
+
+[Take the six-slide walkthrough](dsxa-and-dsx-connect.md) to see what DSXA does, where its responsibility ends, and what applications or DSX-Connect provide around it.
+
 ## Three Ways To Use DSX-Connect
 
 ### 1. Monitoring

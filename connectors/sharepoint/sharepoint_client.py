@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from typing import Any, AsyncIterator, Dict, List, Optional
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, quote
 
 import httpx
 
 from shared.dsx_logging import dsx_logging
 from shared.graph.base import MSGraphClientBase
+from shared.auth.entra import build_entra_provider
+from shared.auth.contracts import TokenProvider
+from shared.graph.cursor_key import inventory_cursor_key
 from shared.graph.drive import build_drive_item_path, delta_changes
 from connectors.sharepoint.config import SharepointConnectorConfig
 
@@ -21,7 +24,7 @@ class SharePointClient(MSGraphClientBase):
     Handles site/drive discovery, delta enumeration, download/upload, and item actions.
     """
 
-    def __init__(self, cfg: SharepointConnectorConfig):
+    def __init__(self, cfg: SharepointConnectorConfig, *, token_provider: TokenProvider | None = None, inventory_tenant_id: str | None = None):
         verify: httpx._types.VerifyTypes
         if not cfg.sp_verify_tls:
             verify = False
@@ -30,10 +33,17 @@ class SharePointClient(MSGraphClientBase):
         else:
             verify = True
 
+        if token_provider is None:
+            provider = build_entra_provider(cfg, tenant_id=cfg.sp_tenant_id, client_id=cfg.sp_client_id,
+                                            client_secret=cfg.sp_client_secret.get_secret_value(), verify=verify)
+            self._inventory_tenant_id = provider.settings.tenant_id
+        else:
+            provider = token_provider
+            self._inventory_tenant_id = inventory_tenant_id or cfg.sp_tenant_id
+        host = cfg.sp_hostname or urlparse(cfg.asset or "").hostname
         super().__init__(
-            tenant_id=cfg.sp_tenant_id,
-            client_id=cfg.sp_client_id,
-            client_secret=cfg.sp_client_secret.get_secret_value(),
+            token_provider=provider,
+            explicit_auth_origins=(f"https://{host}",) if host else (),
             verify=verify,
             log_token_claims=cfg.sp_log_token_claims,
         )
@@ -41,8 +51,23 @@ class SharePointClient(MSGraphClientBase):
         self._site_id: Optional[str] = None
         self._drive_id: Optional[str] = None
         self._drive_resource: Optional[str] = None
+        self._discovery_site_path: Optional[str] = None
+        self._discovery_drive_name: Optional[str] = None
         self._spo_scope = f"https://{cfg.sp_hostname}/.default" if cfg.sp_hostname else None
         self._digest_cache: dict[str, tuple[str, float]] = {}
+
+    @property
+    def tenant_inventory_enabled(self):
+        return self._cfg.sp_inventory_mode == "tenant"
+
+    def tenant_inventory(self):
+        from shared.graph.sharepoint_inventory import SharePointInventory
+        return SharePointInventory(self, tenant_id=self._inventory_tenant_id,
+                                   hostname=self._cfg.sp_hostname,
+                                   cursor_key=inventory_cursor_key(self._cfg),
+                                   sites=self._cfg.sp_discovery_sites,
+                                   include_folders=self._cfg.sp_discovery_include_folders,
+                                   file_filter=self._cfg.filter, discovery_filter=self._cfg.discovery_filter)
 
     # ---------------------- discovery ----------------------
     async def _ensure_site_and_drive(self):
@@ -50,7 +75,7 @@ class SharePointClient(MSGraphClientBase):
             return
 
         client = await self.get_client()
-        headers = await self.auth_headers()
+        headers = {}
 
         rel_site_path = (self._cfg.sp_site_path or "").strip("/")
         if rel_site_path.lower().startswith("sites/"):
@@ -71,6 +96,7 @@ class SharePointClient(MSGraphClientBase):
             )
         site = resp.json()
         self._site_id = site["id"]
+        self._discovery_site_path = unquote(urlparse(site.get("webUrl") or "").path).strip("/") or "sites/" + rel_site_path
 
         drive_name = (self._cfg.sp_drive_name or "").strip()
         if drive_name and ("/" in drive_name or "\\" in drive_name):
@@ -95,10 +121,12 @@ class SharePointClient(MSGraphClientBase):
             if not match:
                 raise RuntimeError(f"Drive named '{self._cfg.sp_drive_name}' not found on site.")
             self._drive_id = match["id"]
+            self._discovery_drive_name = match.get("name") or drive_name
         else:
             ddef = await client.get(self.graph_url(f"sites/{self._site_id}/drive"), headers=headers)
             ddef.raise_for_status()
             self._drive_id = ddef.json()["id"]
+            self._discovery_drive_name = ddef.json().get("name") or "Documents"
 
         self._drive_resource = f"drives/{self._drive_id}"
         dsx_logging.info(f"Resolved SharePoint site={self._site_id}, drive={self._drive_id}")
@@ -130,10 +158,33 @@ class SharePointClient(MSGraphClientBase):
         }
 
     # ---------------------- drive operations ----------------------
+    async def inventory(self, scope=None):
+        """Build a request-local inventory adapter without mutating scan configuration."""
+        from shared.graph.drive_inventory import DriveInventory, InventoryInputError
+
+        if self.tenant_inventory_enabled:
+            inventory = self.tenant_inventory()
+            return await inventory.resolve_drive(scope) if scope is not None else inventory
+        if self._cfg.sp_provider_mode.lower() != "graph":
+            raise InventoryInputError("sharepoint_rest_inventory_not_supported")
+        if not self._inventory_tenant_id or not self._cfg.sp_hostname or not self._cfg.sp_site_path:
+            raise InventoryInputError("configured_drive_not_set")
+        await self._ensure_site_and_drive()
+        root = (self._cfg.asset or "").strip()
+        if root.startswith(("https://", "http://")):
+            _, _, _, root = self.parse_sharepoint_web_url(root)
+        label = f"{self._cfg.sp_site_path} / {self._cfg.sp_drive_name or 'Documents'}"
+        return DriveInventory(
+            client=self, provider="sharepoint", tenant_id=self._inventory_tenant_id,
+            drive_id=self._drive_id, root=root or "", label=label,
+            cursor_key=inventory_cursor_key(self._cfg), file_filter=self._cfg.filter,
+            discovery_base=(self._discovery_site_path or (self._cfg.sp_site_path.strip("/") if self._cfg.sp_site_path.strip("/").startswith(("sites/", "teams/")) else "sites/" + self._cfg.sp_site_path.strip("/"))) + "/" + (self._discovery_drive_name or self._cfg.sp_drive_name or "Documents"),
+        )
+
     async def list_files(self, path: str = "") -> List[Dict[str, Any]]:
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        base_headers = await self.auth_headers()
+        base_headers = {}
         page_size = max(1, int(getattr(self._cfg, "sp_graph_page_size", 200) or 200))
         headers = {
             **base_headers,
@@ -196,9 +247,24 @@ class SharePointClient(MSGraphClientBase):
         return await delta_changes(self, self._drive_resource, cursor, page_size=page_size)
 
     async def download_file(self, identifier: str) -> httpx.Response:
+        if identifier.startswith("spitem://"):
+            from shared.graph.drive_inventory import InventoryInputError
+            parts = urlparse(identifier)
+            values = parts.path.strip("/").split("/")
+            if not self.tenant_inventory_enabled or unquote(parts.netloc) != self._inventory_tenant_id or len(values) != 2 or parts.query or parts.fragment:
+                raise InventoryInputError("item_not_served_by_connector")
+            drive_id, item_id = map(unquote, values)
+            await self.tenant_inventory().resolve_drive(f"sharepoint://{parts.netloc}/{values[0]}/")
+            url = self.graph_url(f"drives/{quote(drive_id, safe='')}/items/{quote(item_id, safe='')}/content")
+            response = await (await self.get_client()).get(url, follow_redirects=True)
+            response.raise_for_status()
+            return response
+        if self.tenant_inventory_enabled:
+            from shared.graph.drive_inventory import InventoryInputError
+            raise InventoryInputError("tenant_mode_requires_drive_qualified_item")
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        headers = await self.auth_headers(extra={"Accept": "application/json;odata.metadata=none"})
+        headers = {"Accept": "application/json;odata.metadata=none"}
         if "/" in identifier or ":" in identifier:
             encoded = identifier.strip("/")
             url = self.graph_url(f"{self._drive_resource}/root:/{encoded}:/content")
@@ -212,7 +278,7 @@ class SharePointClient(MSGraphClientBase):
     async def upload_file(self, path: str, content: bytes) -> Dict[str, Any]:
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        headers = await self.auth_headers(extra={"Accept": "application/json;odata.metadata=none"})
+        headers = {"Accept": "application/json;odata.metadata=none"}
         encoded = path.strip("/")
         url = self.graph_url(f"{self._drive_resource}/root:/{encoded}:/content")
         resp = await client.put(url, headers=headers, content=content)
@@ -223,7 +289,7 @@ class SharePointClient(MSGraphClientBase):
     async def get_item_by_id(self, item_id: str) -> Optional[Dict[str, Any]]:
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        headers = await self.auth_headers(extra={"Accept": "application/json;odata.metadata=none"})
+        headers = {"Accept": "application/json;odata.metadata=none"}
         url = self.graph_url(f"{self._drive_resource}/items/{item_id}?$select=id,name,parentReference,webUrl")
         resp = await client.get(url, headers=headers)
         if resp.status_code == 404:
@@ -241,7 +307,7 @@ class SharePointClient(MSGraphClientBase):
     async def delete_file(self, item_id: str) -> None:
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        headers = await self.auth_headers()
+        headers = {}
         url = self.graph_url(f"{self._drive_resource}/items/{item_id}")
         resp = await client.delete(url, headers=headers)
         if resp.status_code >= 400:
@@ -250,7 +316,7 @@ class SharePointClient(MSGraphClientBase):
     async def _get_item_by_path(self, path: str) -> Optional[Dict[str, Any]]:
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        headers = await self.auth_headers(extra={"Accept": "application/json;odata.metadata=none"})
+        headers = {"Accept": "application/json;odata.metadata=none"}
         url = self.graph_url(f"{self._drive_resource}/root:/{path.strip('/')}")
         resp = await client.get(url, headers=headers)
         if resp.status_code == 404:
@@ -261,7 +327,7 @@ class SharePointClient(MSGraphClientBase):
     async def _create_folder(self, parent_path: str, name: str) -> Dict[str, Any]:
         await self._ensure_site_and_drive()
         client = await self.get_client()
-        headers = await self.auth_headers(extra={"Content-Type": "application/json", "Accept": "application/json;odata.metadata=none"})
+        headers = {"Content-Type": "application/json", "Accept": "application/json;odata.metadata=none"}
         payload = {"name": name, "folder": {}, "@microsoft.graph.conflictBehavior": "rename"}
         if parent_path:
             url = self.graph_url(f"{self._drive_resource}/root:/{parent_path.strip('/')}:/children")
@@ -323,13 +389,18 @@ class SharePointClient(MSGraphClientBase):
         if conflict_behavior:
             payload["@microsoft.graph.conflictBehavior"] = conflict_behavior
         client = await self.get_client()
-        headers = await self.auth_headers(extra={"Content-Type": "application/json", "Accept": "application/json;odata.metadata=none"})
+        headers = {"Content-Type": "application/json", "Accept": "application/json;odata.metadata=none"}
         url = self.graph_url(f"{self._drive_resource}/items/{item_id}")
         resp = await client.patch(url, headers=headers, json=payload)
         resp.raise_for_status()
         return resp.json()
 
     async def test_connection(self) -> bool:
+        if self.tenant_inventory_enabled:
+            inventory = self.tenant_inventory()
+            url = inventory.site_url(self._cfg.sp_discovery_sites[0]) if self._cfg.sp_discovery_sites else self.graph_url("sites?search=*&$top=1")
+            await inventory.get(url)
+            return True
         try:
             await self._ensure_site_and_drive()
             await self.list_files("")

@@ -1,0 +1,76 @@
+/* Set the background color and font family for the entire page */
+body {
+  background-color: #000000;
+  font-family: 'Roboto', sans-serif;
+  color: #0ff;
+  font-size: 14px;
+}
+
+/* Style the navigation bar */
+.navbar {
+  background-color: #ff5722;
+  height: 70px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 40px;
+}
+
+/* Style the logo */
+.navbar .logo {
+  font-size: 28px;
+  color: #fff;
+  text-decoration: none;
+}
+
+/* Style the links in the navigation bar */
+.navbar button {
+  color: #fff;
+  text-decoration: none;
+  font-size: 18px;
+  margin-left: 20px;
+}
+
+/* Style the hover effect */
+.navbar button:hover {
+  color: #ffeb3b;
+}
+
+
+h1, h2, h3, h4, h5, h6 {
+  color: #0ff;
+}
+
+a {
+  color: #0ff;
+}
+
+input, textarea, select {
+  background-color: #000;
+  color: #0ff;
+  border: 2px solid #0ff;
+  font-family: "Lucida Console", monospace;
+  font-size: 14px;
+}
+
+button {
+  background-color: #0ff;
+  color: #000;
+  border: 2px solid #0ff;
+  font-family: "Lucida Console", monospace;
+  font-size: 14px;
+}
+
+table, th, td {
+  border: 2px solid #0ff;
+}
+
+th {
+  background-color: #000;
+  color: #0ff;
+}
+
+td {
+  background-color: #111;
+  color: #0ff;
+}

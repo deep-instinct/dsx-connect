@@ -1826,6 +1826,58 @@ def test_complete_scan_only_defers_parent_refresh_until_progress_poll() -> None:
     assert repo.job_state_updates == 1
 
 
+def test_reconcile_stale_jobs_completes_unpolled_scan_only_job() -> None:
+    repo = CountingJobRepository()
+    bus = InMemoryJobBus()
+    service = JobService(repo=repo, bus=bus)
+    created = asyncio.run(
+        service.submit_batch_job(
+            BatchJobSubmitRequest(
+                items=[
+                    {
+                        "object_identity": "/finance/a.pdf",
+                        "payload": {"scanOnly": True},
+                    }
+                ]
+            )
+        )
+    )
+    item = service.list_job_items(job_id=created.job.job_id)[0]
+    service.complete_scan_only(
+        item.job_item_id,
+        StageUpdateRequest(state="completed", result={"verdict": "Benign", "scanGuid": "scan-1"}),
+    )
+    assert repo.get_job(created.job.job_id).state == "queued"
+
+    refreshed = service.reconcile_stale_jobs(stale_after_seconds=0)
+
+    assert refreshed == 1
+    assert repo.get_job(created.job.job_id).state == "completed"
+    # Terminal jobs are not re-refreshed on subsequent sweeps.
+    assert service.reconcile_stale_jobs(stale_after_seconds=0) == 0
+
+
+def test_reconcile_stale_jobs_skips_fresh_jobs() -> None:
+    repo = CountingJobRepository()
+    bus = InMemoryJobBus()
+    service = JobService(repo=repo, bus=bus)
+    created = asyncio.run(
+        service.submit_batch_job(
+            BatchJobSubmitRequest(
+                items=[
+                    {
+                        "object_identity": "/finance/a.pdf",
+                        "payload": {"scanOnly": True},
+                    }
+                ]
+            )
+        )
+    )
+
+    assert service.reconcile_stale_jobs(stale_after_seconds=3600) == 0
+    assert repo.get_job(created.job.job_id).state == "queued"
+
+
 def test_complete_scan_only_bulk_uses_single_bulk_stage_update() -> None:
     repo = CountingJobRepository()
     bus = InMemoryJobBus()
@@ -2198,3 +2250,25 @@ def test_policy_completion_can_request_dianna_and_wait_for_delivery() -> None:
     assert updated.state == "deliver_pending"
     assert bus.snapshot()[-1].message_type == "result_sink_emit_requested"
     assert bus.snapshot()[-1].payload["final_result"]["dianna"]["analysisId"] == "d2"
+
+
+def test_parent_reports_publish_error_beyond_first_thousand_items() -> None:
+    repo = InMemoryJobRepository()
+    service = JobService(repo=repo, bus=InMemoryJobBus())
+    job = repo.create_job(JobCreate(job_type="scan.batch", state="publish_pending"))
+    for index in range(1001):
+        item = repo.create_job_item(
+            JobItemCreate(
+                job_id=job.job_id,
+                item_index=index,
+                object_identity=f"file-{index}",
+                state="publish_pending",
+            )
+        )
+
+    service._refresh_parent_job_state(job.job_id)
+    assert service.get_job_or_404(job.job_id).error == {"code": "batch_publish_pending"}
+
+    repo.update_job_item_state(item.job_item_id, state="publish_pending", error={"code": "broker_down"})
+    service._refresh_parent_job_state(job.job_id)
+    assert service.get_job_or_404(job.job_id).error == {"code": "batch_publish_partial_failure"}

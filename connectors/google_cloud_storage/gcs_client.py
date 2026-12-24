@@ -1,16 +1,17 @@
 from google.api_core.exceptions import NotFound, GoogleAPIError
 import io, hashlib, pathlib, os
 from typing import BinaryIO
+from shared.auth.contracts import SdkClientAuthenticator
 from shared import file_ops
 from shared.file_ops import relpath_matches_filter, compute_prefix_hints
 from shared.dsx_logging import dsx_logging
-from connectors.google_cloud_storage.config import config
 
 CHUNK_SIZE = int(os.getenv("DSXCONNECTOR_CHUNK_SIZE_BYTES") or os.getenv("CHUNK_SIZE", 1024 * 1024))
 
 
 class GCSClient:
-    def __init__(self):
+    def __init__(self, *, sdk_auth: SdkClientAuthenticator):
+        self._sdk_auth = sdk_auth
         # Lazy init the SDK client to avoid requiring ADC during import/tests
         self._client = None
         dsx_logging.debug("Initialized GCS client wrapper (lazy SDK init)")
@@ -18,11 +19,7 @@ class GCSClient:
     def _get_client(self):
         if self._client is None:
             try:
-                creds_path = str(getattr(config, "google_application_credentials", "") or "").strip()
-                if creds_path:
-                    os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = creds_path
-                from google.cloud import storage  # local import to avoid hard dependency at import time
-                self._client = storage.Client()
+                self._client = self._sdk_auth.create_client()
             except Exception as e:
                 dsx_logging.error(f"Failed to initialize GCS storage client: {e}")
                 raise
@@ -249,8 +246,9 @@ class GCSClient:
 
 # for testing only
 if __name__ == "__main__":
-    gcs_client = GCSClient()
+    from connectors.google_cloud_storage.composition import create_gcs_client
+    gcs_client = create_gcs_client()
 
-    keys = gcs_client.keys(bucket="lg-test-01", recursive=True, prefix="sub1/sub2")
+    keys = gcs_client.keys(bucket="lg-test-01", base_prefix="sub1/sub2")
     for key in keys:
         print(f"Key {key['Key']}")

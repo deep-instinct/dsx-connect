@@ -1,0 +1,263 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dsx-lab-operations
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nightly-power
+  namespace: dsx-lab-operations
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nightly-power
+  namespace: deepinstinct
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  - statefulsets
+  verbs:
+  - get
+  - list
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nightly-power
+  namespace: deepinstinct
+subjects:
+- kind: ServiceAccount
+  name: nightly-power
+  namespace: dsx-lab-operations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nightly-power
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nightly-power
+  namespace: dsx-connect
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  - statefulsets
+  verbs:
+  - get
+  - list
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nightly-power
+  namespace: dsx-connect
+subjects:
+- kind: ServiceAccount
+  name: nightly-power
+  namespace: dsx-lab-operations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nightly-power
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nightly-power
+  namespace: dsx-connect-bench
+rules:
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  - statefulsets
+  verbs:
+  - get
+  - list
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nightly-power
+  namespace: dsx-connect-bench
+subjects:
+- kind: ServiceAccount
+  name: nightly-power
+  namespace: dsx-lab-operations
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nightly-power
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nightly-power
+  namespace: dsx-lab-operations
+data:
+  power.py: "\"\"\"Pause/resume application replicas only; never deletes workloads\
+    \ or volumes.\"\"\"\nimport json\nimport os\nfrom pathlib import Path\nimport\
+    \ ssl\nimport sys\nimport time\nimport urllib.request\n\nNAMESPACES = ('deepinstinct',\
+    \ 'dsx-connect', 'dsx-connect-bench')\nSAVED = 'dsx-connect.io/nightly-replicas'\n\
+    BASE = 'https://kubernetes.default.svc'\nSERVICE_ACCOUNT = Path('/var/run/secrets/kubernetes.io/serviceaccount')\n\
+    \n\ndef api(path, patch=None):\n    headers = {'Authorization': 'Bearer ' + (SERVICE_ACCOUNT\
+    \ / 'token').read_text().strip()}\n    if patch is not None:\n        headers['Content-Type']\
+    \ = 'application/merge-patch+json'\n    request = urllib.request.Request(BASE\
+    \ + path, headers=headers,\n        data=json.dumps(patch).encode() if patch is\
+    \ not None else None,\n        method='PATCH' if patch is not None else 'GET')\n\
+    \    with urllib.request.urlopen(request, context=ssl.create_default_context(cafile=str(SERVICE_ACCOUNT\
+    \ / 'ca.crt')), timeout=30) as response:\n        return json.load(response)\n\
+    \n\ndef inventory():\n    result = []\n    for namespace in NAMESPACES:\n    \
+    \    for kind in ('deployments', 'statefulsets'):\n            path = f'/apis/apps/v1/namespaces/{namespace}/{kind}'\n\
+    \            for item in api(path)['items']:\n                result.append((path\
+    \ + '/' + item['metadata']['name'], item))\n    return result\n\n\ndef storage(item):\n\
+    \    name = item['metadata']['name']\n    return any(word in name for word in\
+    \ ('postgres', 'rabbitmq'))\n\n\ndef update(path, item, action):\n    annotations\
+    \ = item['metadata'].get('annotations', {})\n    replicas = item['spec'].get('replicas',\
+    \ 1)\n    if action == 'pause':\n        saved = annotations.get(SAVED, str(replicas))\n\
+    \        patch = {'metadata': {'annotations': {SAVED: saved}}, 'spec': {'replicas':\
+    \ 0}}\n    else:\n        if SAVED not in annotations:\n            return\n \
+    \       patch = {'metadata': {'annotations': {SAVED: None}}, 'spec': {'replicas':\
+    \ int(annotations[SAVED])}}\n    api(path, patch)\n    print(action, path, 'replicas=',\
+    \ patch['spec']['replicas'], flush=True)\n\n\ndef run(action):\n    rows = inventory()\n\
+    \    if action == 'check':\n        for path, item in rows:\n            api(path\
+    \ + '?dryRun=All', {'spec': {'replicas': item['spec'].get('replicas', 1)}})\n\
+    \            print(path, 'replicas=', item['spec'].get('replicas', 1), 'server\
+    \ dry-run patch OK', flush=True)\n        print('Read-only check passed; no workloads\
+    \ changed.', flush=True)\n        return\n    if action not in ('pause', 'resume'):\n\
+    \        raise ValueError('Expected check, pause or resume')\n    # Database/queue\
+    \ stop last and start first. PVCs and all workload resources remain.\n    first\
+    \ = [row for row in rows if storage(row[1]) == (action == 'resume')]\n    last\
+    \ = [row for row in rows if row not in first]\n    for path, item in first:\n\
+    \        update(path, item, action)\n    deadline = time.monotonic() + 480\n \
+    \   for path, original in first:\n        target = (int(original['metadata'].get('annotations',\
+    \ {}).get(SAVED, original['spec'].get('replicas', 1)))\n                  if action\
+    \ == 'resume' else 0)\n        while True:\n            item = api(path)\n   \
+    \         status = item.get('status', {})\n            ready = (status.get('readyReplicas',\
+    \ 0) >= target if action == 'resume'\n                     else status.get('replicas',\
+    \ 0) == 0)\n            if ready:\n                break\n            if time.monotonic()\
+    \ >= deadline:\n                raise TimeoutError('Workloads did not reach expected\
+    \ state: ' + path)\n            time.sleep(5)\n    for path, item in last:\n \
+    \       update(path, item, action)\n    print(action + ' finished; persistent\
+    \ data retained.', flush=True)\n\n\nif __name__ == '__main__':\n    run(sys.argv[1]\
+    \ if len(sys.argv) > 1 else 'check')\n"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-pause
+  namespace: dsx-lab-operations
+spec:
+  schedule: 0 20 * * 1-5
+  timeZone: America/Chicago
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 1500
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          serviceAccountName: nightly-power
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+          containers:
+          - name: power
+            image: gcr.io/se-project-388112/dsx-connect@sha256:eb447f1180a0ef425f3ad881301eee1dd1c792eb59eabc855e4141786e33304a
+            command:
+            - python
+            - /scripts/power.py
+            - pause
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+                ephemeral-storage: 100Mi
+              limits:
+                cpu: 250m
+                memory: 128Mi
+                ephemeral-storage: 100Mi
+            volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+          volumes:
+          - name: script
+            configMap:
+              name: nightly-power
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-resume
+  namespace: dsx-lab-operations
+spec:
+  schedule: 0 7 * * 1-5
+  timeZone: America/Chicago
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 1500
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          serviceAccountName: nightly-power
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            fsGroup: 1000
+          containers:
+          - name: power
+            image: gcr.io/se-project-388112/dsx-connect@sha256:eb447f1180a0ef425f3ad881301eee1dd1c792eb59eabc855e4141786e33304a
+            command:
+            - python
+            - /scripts/power.py
+            - resume
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+                ephemeral-storage: 100Mi
+              limits:
+                cpu: 250m
+                memory: 128Mi
+                ephemeral-storage: 100Mi
+            volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+          volumes:
+          - name: script
+            configMap:
+              name: nightly-power

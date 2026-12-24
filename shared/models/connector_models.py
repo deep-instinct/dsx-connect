@@ -78,7 +78,15 @@ class ObjectListingItem(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ObjectListingRequest(BaseModel):
+    scope: str = ""
+    limit: int = Field(default=1000, ge=1, le=5000)
+    cursor: str | None = None
+    protection_policy: dict[str, Any] = Field(default_factory=dict)
+
+
 class ObjectListingResponse(BaseModel):
+    selection_applied: bool = False
     scope: str
     status: str = "success"
     objects: list[ObjectListingItem] = Field(default_factory=list)

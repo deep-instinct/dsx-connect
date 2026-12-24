@@ -1,0 +1,36 @@
+body {
+  background-color: #fff;
+  color: #333;
+  font-family: 'Open Sans', sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: 'Arial', sans-serif;
+  font-weight: bold;
+  color: #333;
+}
+
+a {
+  color: #0077cc;
+}
+
+/*button, input[type="submit"] {*/
+/*  background-color: #0077cc;*/
+/*  color: #fff;*/
+/*  border: none;*/
+/*  padding: 10px 20px;*/
+/*  border-radius: 4px;*/
+/*  cursor: pointer;*/
+/*}*/
+
+/*button.hover {*/
+/*  cursor: pointer;*/
+/*}*/
+
+.container {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 20px;
+}

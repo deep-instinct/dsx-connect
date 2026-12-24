@@ -8,8 +8,8 @@ These examples are intentionally **operational patterns**, not core architecture
 
 For the architectural model, see:
 
-- `adr/adr-011-result-sink-and-external-forwarding.md`
-- `design/models/result-sink-model.md`
+- [Result sink architecture decision](../adr/adr-011-result-sink-and-external-forwarding.md)
+- [Result Sink Model](models/result-sink-model.md)
 
 ---
 

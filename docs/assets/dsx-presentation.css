@@ -1,0 +1,15 @@
+/* Scoped to the Home walkthrough; respects the documentation theme. */
+.dsx-presentation { --dsx-accent: var(--md-primary-fg-color); }
+.dsx-slide-nav { display:flex; flex-wrap:wrap; gap:.45rem; margin:1.2rem 0; }
+.dsx-slide-nav a { border:1px solid var(--md-default-fg-color--lightest); border-radius:2rem; padding:.3rem .7rem; font-size:.72rem; }
+.dsx-slide { border:1px solid var(--md-default-fg-color--lightest); border-top:4px solid var(--dsx-accent); border-radius:.65rem; margin:1.5rem 0 2.5rem; padding:1.6rem 1.7rem; background:var(--md-default-bg-color); scroll-margin-top:5rem; }
+.dsx-slide-number { color:var(--md-default-fg-color--light); font-size:.65rem; font-weight:700; letter-spacing:.12em; }
+.md-typeset .dsx-slide h2 { font-size:1.65rem; line-height:1.2; font-weight:700; margin:.8rem 0 1rem; }
+.dsx-slide-lead { font-size:1.05rem; line-height:1.5; }
+.dsx-slide-takeaway { border-left:3px solid var(--dsx-accent); padding:.45rem .8rem; margin:1.3rem 0; font-weight:600; background:var(--md-code-bg-color); }
+.dsx-flow { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:.65rem; margin:1.5rem 0; }
+.dsx-flow span { border:1px solid var(--md-default-fg-color--lightest); border-radius:.4rem; padding:.7rem .9rem; font-weight:600; text-align:center; background:var(--md-code-bg-color); }
+.dsx-flow b { color:var(--dsx-accent); font-size:1.3rem; }
+.md-typeset .dsx-slide table:not([class]) { font-size:.76rem; }
+@media(max-width:600px) { .dsx-slide { padding:1rem; } .md-typeset .dsx-slide h2 { font-size:1.3rem; } }
+@media print { .dsx-slide { break-inside:avoid; page-break-after:always; border:0; } .dsx-slide-nav { display:none; } }

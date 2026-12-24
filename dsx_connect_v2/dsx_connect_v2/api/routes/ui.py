@@ -1,17 +1,24 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import hashlib
+from collections import OrderedDict
+from threading import Lock
+from time import monotonic
 import re
 import ssl
 import statistics
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
 from urllib import request as urllib_request
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 from dsx_connect_v2.api.dependencies import get_control_plane_service
@@ -29,6 +36,14 @@ from dsx_connect_v2.control_plane.models import (
     utcnow,
 )
 from dsx_connect_v2.control_plane.service import ControlPlaneService
+from dsx_connect_v2.control_plane.discovery_settings import DiscoverySettings
+from dsx_connect_v2.jobs.daily_aggregates import DailyAggregateStore, ManagementSettings
+from dsx_connect_v2.control_plane.discovery_transport import (
+    _build_connector_assets_url, _fetch_connector_assets, _connector_asset_endpoint,
+    _default_asset_type_for_platform, _effective_asset_type,
+)
+from dsx_connect_v2.control_plane.scan_schedules import ScanSchedule, ScanScheduleSettings, ScanScheduleStore
+from dsx_connect_v2.control_plane import bulk_protection
 from dsx_connect_v2.jobs.models import (
     BatchJobRecord,
     BatchJobSubmitRequest,
@@ -43,12 +58,289 @@ from dsx_connect_v2.version import DSX_CONNECT_VERSION
 router = APIRouter(prefix="/ui", tags=["ui"])
 
 
+DASHBOARD_WIDGET_SOURCES = {
+    'dashboard-throughput': ['history'],
+    'dashboard-backlog': ['history'],
+    'dashboard-latency': ['history'],
+    'dashboard-worker-time': ['worker_time'],
+    'dashboard-dsxa-time': ['dsxa_time'],
+    'dashboard-job-duration': ['history'],
+    'dashboard-job-activity': ['history'],
+    'dashboard-under-load': ['history'],
+    'dashboard-history': ['history'],
+    'dashboard-quarantine': ['history'],
+    'dashboard-types': ['history'],
+    'dashboard-kpis': ['overview', 'connectors'],
+    'dashboard-coverage': ['coverage'],
+    'dashboard-work': ['overview'],
+    'dashboard-outcomes': ['results'],
+    'dashboard-attention': ['overview', 'results', 'connectors', 'scanner'],
+    'dashboard-connectors': ['connectors'],
+    'dashboard-jobs': ['overview', 'results'],
+}
+
+
+@router.get("/dashboard/changes")
+def dashboard_widget_changes(
+    response: Response,
+    widgets: list[str] = Query(default=[], max_length=32),
+    days: int = Query(default=7),
+    integration_id: str | None = None,
+    job_service: JobService = Depends(get_job_service),
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    if days not in {1, 7, 30}:
+        raise HTTPException(422, "days must be 1, 7, or 30")
+    if any(widget not in DASHBOARD_WIDGET_SOURCES for widget in widgets):
+        raise HTTPException(422, "Unknown dashboard widget")
+    response.headers["Cache-Control"] = "private, no-store"
+    requested = sorted(set(widgets))
+    sources = {source for widget in requested for source in DASHBOARD_WIDGET_SOURCES[widget]}
+    now = datetime.now(timezone.utc)
+    signals = {}
+    if sources & {"history", "worker_time", "dsxa_time", "overview", "results"}:
+        since = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=2 * days + 1)
+        revision = job_service.repo.dashboard_revision(since, integration_id)
+        signals.update(history=(revision, now.strftime("%Y-%m-%dT%H:%M")),
+                       worker_time=("all-files-v2", revision, now.strftime("%Y-%m-%dT%H" if days == 1 else "%Y-%m-%d")),
+                       dsxa_time=("all-files-v1", revision, now.strftime("%Y-%m-%dT%H" if days == 1 else "%Y-%m-%d")),
+                       overview=revision, results=revision)
+    if sources & {"overview", "connectors", "results"}:
+        integrations = sorted((row.model_dump_json() for row in control_plane.list_integrations()))
+        scopes = sorted((row.model_dump_json() for row in control_plane.list_scopes()))
+        if "overview" in sources:
+            signals["overview"] = (signals["overview"], integrations, scopes)
+        if "results" in sources:
+            signals["results"] = (signals["results"], integrations, scopes)
+        if "connectors" in sources:
+            instances = sorted(row.model_dump_json() for row in control_plane.list_connector_instances())
+            signals["connectors"] = (integrations, scopes, instances, int(now.timestamp()) // 30)
+    if "coverage" in sources:
+        from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore
+        db_url = getattr(control_plane.repo, "db_url", None)
+        revision = ProtectionCoverageStore(db_url).revision(integration_id) if db_url else (
+            sorted(row.model_dump_json() for row in control_plane.list_scopes(integration_id=integration_id)),
+            sorted(row.model_dump_json() for row in control_plane.list_integrations()
+                   if not integration_id or row.integration_id == integration_id))
+        signals["coverage"] = (revision, int(now.timestamp()) // 60, settings.scan_scheduler_enabled)
+    if "scanner" in sources:
+        # External health may change without a database write.
+        signals["scanner"] = int(now.timestamp()) // 15
+    versions = {}
+    for widget in requested:
+        dependencies = DASHBOARD_WIDGET_SOURCES[widget]
+        content = ("dashboard-v1", days, integration_id, [(source, signals[source]) for source in dependencies])
+        versions[widget] = {"revision": hashlib.sha256(json.dumps(content).encode()).hexdigest(),
+                            "sources": dependencies}
+    source_versions = {source: hashlib.sha256(json.dumps(
+        ("dashboard-source-v1", days, integration_id, signals[source]),
+    ).encode()).hexdigest() for source in sources}
+    return {"widgets": versions, "sources": source_versions}
+
+
+@router.get("/dashboard/coverage")
+def dashboard_protection_coverage(
+    days: int = Query(default=7),
+    integration_id: str | None = None,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    if days not in {1, 7, 30}:
+        raise HTTPException(422, "days must be 1, 7, or 30")
+    from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore, coverage_history
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if db_url:
+        data = ProtectionCoverageStore(db_url).history(days, integration_id)
+        data["durable_history"] = True
+    else:
+        now = datetime.now(timezone.utc)
+        rows = [("integration", row.integration_id, row.model_dump(mode="json"))
+                for row in control_plane.list_integrations() if not integration_id or row.integration_id == integration_id]
+        rows += [("scope", row.scope_id, row.model_dump(mode="json"))
+                 for row in control_plane.list_scopes(integration_id=integration_id)]
+        from dsx_connect_v2.control_plane.coverage_inventory import asset_identity
+        configured = {}
+        for kind, key, row in rows:
+            if kind == "scope":
+                selector = row["resource_selector"].strip().strip("/")
+                asset_id = asset_identity(row["integration_id"], row["resource_selector"])
+                configured[asset_id] = {"integration_id": row["integration_id"], "selector": row["resource_selector"],
+                    "normalized_selector": selector, "display_name": row["display_name"], "source": "configuration", "active": True}
+        rows += [("asset", key, row) for key, row in configured.items()]
+        events = [dict(event_id=i, entity_type=kind, entity_id=key, state=state,
+                       occurred_at=now, operation="baseline") for i, (kind, key, state) in enumerate(rows)]
+        data = coverage_history(events, now, days, now)
+        data["durable_history"] = False
+    data["scheduler_enabled"] = settings.scan_scheduler_enabled
+    data["integration_id"] = integration_id
+    return data
+
+
+@router.get("/dashboard/coverage/snapshot")
+def dashboard_coverage_snapshot(
+    at: datetime,
+    integration_id: str | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=1000),
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    if at.tzinfo is None or at > datetime.now(timezone.utc):
+        raise HTTPException(422, "Choose a recorded timestamp with an explicit timezone.")
+    from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if not db_url:
+        raise HTTPException(409, "Historical asset snapshots require persistent audit history.")
+    try:
+        return ProtectionCoverageStore(db_url).snapshot(at.astimezone(timezone.utc), integration_id,
+                                                      offset=offset, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class UIDiscoverySettingsUpdate(BaseModel):
+    settings: "DiscoverySettings"
+    expected_revision: int = Field(ge=1)
+
+
+class UIDiscoveryRefreshRequest(BaseModel):
+    integration_id: str | None = None
+
+
+def _discovery_settings_store(control_plane):
+    from dsx_connect_v2.control_plane.discovery_settings import DiscoverySettingsStore
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if not db_url:
+        raise HTTPException(409, "Discovery settings and queued refreshes require PostgreSQL.")
+    return DiscoverySettingsStore(db_url)
+
+
+@router.get("/settings/discovery")
+def get_discovery_settings(control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    if not getattr(control_plane.repo, "db_url", None):
+        return {"available": False, "settings": DiscoverySettings().model_dump(), "revision": None,
+                "inventory": [], "workers": [], "healthy_workers": 0}
+    store = _discovery_settings_store(control_plane)
+    return {"available": True, **store.settings(), **store.status()}
+
+
+@router.put("/settings/discovery")
+def update_discovery_settings(payload: UIDiscoverySettingsUpdate,
+                              control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    store = _discovery_settings_store(control_plane)
+    try:
+        return store.save_settings(payload.settings, payload.expected_revision)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/settings/discovery/refresh", status_code=202)
+def request_discovery_refresh(payload: UIDiscoveryRefreshRequest,
+                              control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    store = _discovery_settings_store(control_plane)
+    rows = control_plane.list_integrations()
+    if payload.integration_id:
+        row = control_plane.get_integration_or_404(payload.integration_id)
+        if not row.enabled or not row.capability_discover:
+            raise HTTPException(409, "Enable discovery on this connector before requesting a refresh.")
+        rows = [row]
+    eligible = [row.integration_id for row in rows if row.enabled and row.capability_discover]
+    return {"status": "queued", "requests": store.request(eligible), "queued_connectors": len(eligible)}
+
+
+class UIManagementSettingsUpdate(BaseModel):
+    settings: ManagementSettings
+    expected_revision: int = Field(ge=1)
+
+
+def _management_store(control_plane):
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if not db_url:
+        raise HTTPException(409, "Management tasks require PostgreSQL.")
+    return DailyAggregateStore(db_url)
+
+
+@router.get("/settings/management")
+def get_management_settings(control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    if not getattr(control_plane.repo, "db_url", None):
+        return {"available": False, "settings": ManagementSettings().model_dump(), "revision": None,
+                "healthy_workers": 0, "workers": [], "task": None, "summary": {}, "pending_days": 0, "backfill": []}
+    store = _management_store(control_plane)
+    return {"available": True, **store.settings(), **store.status()}
+
+
+@router.put("/settings/management")
+def update_management_settings(payload: UIManagementSettingsUpdate,
+                               control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    try:
+        return _management_store(control_plane).save_settings(payload.settings, payload.expected_revision)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/dashboard/daily-aggregates")
+def get_daily_aggregates(days: int = Query(default=30, ge=1, le=365), integration_id: str | None = None,
+                         offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=1000),
+                         control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    now = datetime.now(timezone.utc)
+    start = now.date() - timedelta(days=days-1)
+    rows = _management_store(control_plane).history(start, now.date()+timedelta(days=1), integration_id, limit=limit+1, offset=offset)
+    return {"timezone": "UTC", "start": start, "end": now, "offset": offset, "limit": limit,
+            "has_more": len(rows)>limit, "aggregates": rows[:limit],
+            "timing_semantics": "Exact daily timing statistics per connector; daily percentiles must not be averaged or combined into range percentiles.",
+            "detail_retention_enabled": False}
+
+
+@router.get("/dashboard/worker-time")
+def dashboard_worker_time(
+    days: int = Query(default=7),
+    integration_id: str | None = None,
+    job_service: JobService = Depends(get_job_service),
+) -> dict:
+    if days not in {1, 7, 30}:
+        raise HTTPException(422, "days must be 1, 7, or 30")
+    from dsx_connect_v2.jobs.dashboard import scan_worker_history
+    return scan_worker_history(job_service.repo, days, integration_id=integration_id)
+
+
+@router.get("/dashboard/dsxa-time")
+def dashboard_dsxa_time(
+    days: int = Query(default=7),
+    integration_id: str | None = None,
+    job_service: JobService = Depends(get_job_service),
+) -> dict:
+    if days not in {1, 7, 30}:
+        raise HTTPException(422, "days must be 1, 7, or 30")
+    from dsx_connect_v2.jobs.dashboard import scan_timing_history
+    return scan_timing_history(job_service.repo, days, integration_id=integration_id, metric="dsxa")
+
+
 @router.get("/dashboard/history")
-def dashboard_scan_history(days: int = Query(default=7), job_service: JobService = Depends(get_job_service)) -> dict:
+def dashboard_scan_history(
+    request: Request,
+    days: int = Query(default=7),
+    integration_id: str | None = None,
+    job_service: JobService = Depends(get_job_service),
+) -> dict:
     if days not in {1, 7, 30}:
         raise HTTPException(status_code=422, detail="days must be 1, 7, or 30")
-    from dsx_connect_v2.jobs.dashboard import dashboard_history
-    return dashboard_history(job_service.repo, days)
+    return request.app.state.dashboard_history_cache.get(job_service.repo, days, integration_id)
+
+def _validate_scan_interval(start: datetime, end: datetime) -> None:
+    if start.utcoffset() is None or end.utcoffset() is None or not timedelta(0) < end - start <= timedelta(days=1):
+        raise HTTPException(status_code=422, detail="Use timezone-aware start/end spanning at most one day")
+
+
+@router.get("/dashboard/scans")
+def dashboard_scan_details(
+    start: datetime, end: datetime,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
+    integration_id: str | None = None,
+    job_service: JobService = Depends(get_job_service),
+) -> dict:
+    _validate_scan_interval(start, end)
+    from dsx_connect_v2.jobs.dashboard import dashboard_scans
+    return dashboard_scans(job_service.repo, start, end, offset, limit, integration_id)
+
 
 _OPERATOR_CONSOLE_PATH = Path(__file__).resolve().parents[2] / "ui" / "operator_console.html"
 
@@ -200,6 +492,7 @@ class UIScanResultsStatsSummary(BaseModel):
 class UIScanResultTargetSummary(BaseModel):
     connector_name: str | None = None
     scope_name: str | None = None
+    asset_name: str | None = None
     integration_id: str | None = None
     scope_id: str | None = None
     object_identity: str | None = None
@@ -229,11 +522,45 @@ class UIScanResultSummary(BaseModel):
 
 
 class UIScanResultsResponse(BaseModel):
+    matching_jobs: int | None = None
     results: list[UIScanResultSummary] = Field(default_factory=list)
     stats: UIScanResultsStatsSummary = Field(default_factory=UIScanResultsStatsSummary)
 
 
+class ScanResultCache:
+    """Bound per-job summaries by both entry count and serialized size."""
+
+    def __init__(self, max_entries: int = 256, max_bytes: int = 32 * 1024 * 1024) -> None:
+        self._entries = OrderedDict()
+        self._lock = Lock()
+        self._max_entries = max_entries
+        self._max_bytes = max_bytes
+        self._size_bytes = 0
+
+    def get(self, key, build) -> UIScanResultSummary:
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None:
+                self._entries.move_to_end(key)
+                return entry[0].model_copy(deep=True)
+        result = build()
+        size = len(result.model_dump_json().encode())
+        if size > self._max_bytes:
+            return result
+        with self._lock:
+            previous = self._entries.pop(key, None)
+            if previous is not None:
+                self._size_bytes -= previous[1]
+            self._entries[key] = (result.model_copy(deep=True), size)
+            self._size_bytes += size
+            while len(self._entries) > self._max_entries or self._size_bytes > self._max_bytes:
+                _, (_, removed_size) = self._entries.popitem(last=False)
+                self._size_bytes -= removed_size
+        return result
+
+
 class UIOverview(BaseModel):
+    scan_scheduler_enabled: bool = False
     integrations: list[UIIntegrationSummary] = Field(default_factory=list)
     scopes: list[ProtectedScopeRecord] = Field(default_factory=list)
     jobs: list[JobRecord] = Field(default_factory=list)
@@ -245,6 +572,7 @@ class UIAssetsConnectorsResponse(BaseModel):
 
 
 class UIScopeScanRequest(BaseModel):
+    client_request_id: str | None = Field(default=None, max_length=64)
     issue_keys: list[str] = Field(default_factory=list, max_length=50)
 
     @field_validator("issue_keys")
@@ -295,6 +623,7 @@ class UIAssetSummary(BaseModel):
     selector: str
     coverage_state: str = "unknown"
     matching_scope_id: str | None = None
+    protected_subpaths: list[dict[str, Any]] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -320,6 +649,10 @@ class UIProtectedAssetSummary(BaseModel):
     selector: str
     coverage_state: str = "unknown"
     matching_scope_id: str | None = None
+    protected_subpaths: list[dict[str, Any]] = Field(default_factory=list)
+    scan_schedule: ScanSchedule | None = None
+    monitoring_configured: bool = False
+    monitoring_supported: bool = False
     policy: dict[str, Any] = Field(default_factory=dict)
     protected_entity: int | None = None
     inherited_protected_entity: int | None = None
@@ -330,10 +663,30 @@ class UIProtectedAssetSummary(BaseModel):
 
 
 class UIAssetsProtectedResponse(BaseModel):
+    discovered_asset_count: int | None = None
+    protected_asset_count: int | None = None
     assets: list[UIProtectedAssetSummary] = Field(default_factory=list)
     unsupported_integrations: list[str] = Field(default_factory=list)
     failed_integrations: list[dict[str, Any]] = Field(default_factory=list)
     next_cursors: dict[str, str | None] = Field(default_factory=dict)
+
+
+class UIBulkAssetTarget(BaseModel):
+    integration_id: str = Field(min_length=1)
+    selector: str = Field(min_length=1)
+    display_name: str | None = None
+
+
+class UIBulkProtectionRequest(BaseModel):
+    action: str = "apply"
+    targets: list[UIBulkAssetTarget] = Field(default_factory=list, max_length=10000)
+    all_matching: bool = False
+    integration_ids: list[str] = Field(default_factory=list, max_length=1000)
+    integration_id: str | None = None
+    coverage_state: str | None = None
+    asset_filter_value: str | None = None
+    policy: dict[str, Any] = Field(default_factory=dict)
+    replace_existing: bool = False
 
 
 class UIPolicyAssignmentSummary(BaseModel):
@@ -359,6 +712,12 @@ class UIPolicySummary(BaseModel):
 
 class UIPoliciesResponse(BaseModel):
     policies: list[UIPolicySummary] = Field(default_factory=list)
+
+
+class UISelectionTestRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    scope_id: str = Field(min_length=1)
+    definition: dict[str, Any] = Field(default_factory=dict)
 
 
 class UIScopePolicyUpdateRequest(BaseModel):
@@ -780,29 +1139,6 @@ def _load_operator_console_html() -> str:
     return _OPERATOR_CONSOLE_PATH.read_text(encoding="utf-8")
 
 
-def _build_connector_assets_url(
-    base_url: str | None,
-    connector_name: str | None,
-    *,
-    asset_type: str,
-    source: str,
-    limit: int,
-    cursor: str | None,
-    asset_filter_mode: str | None = None,
-    asset_filter_value: str | None = None,
-) -> str | None:
-    if not base_url:
-        return None
-    normalized = base_url.rstrip("/") + "/"
-    path = f"{connector_name.strip('/')}/assets" if connector_name else "assets"
-    endpoint = urllib_parse.urljoin(normalized, path)
-    query = {"type": asset_type, "source": source, "limit": str(limit)}
-    if cursor:
-        query["cursor"] = cursor
-    if asset_filter_mode and asset_filter_value:
-        query["asset_filter_mode"] = asset_filter_mode
-        query["asset_filter_value"] = asset_filter_value
-    return f"{endpoint}?{urllib_parse.urlencode(query)}"
 
 
 def _build_connector_health_url(base_url: str | None, connector_name: str | None) -> str | None:
@@ -849,6 +1185,8 @@ def _fetch_connector_objects_page(
     scope: str,
     limit: int,
     cursor: str | None,
+    protection_policy: dict | None = None,
+    timeout_seconds: float = 30.0,
 ) -> dict[str, Any] | None:
     endpoint = _build_connector_objects_url(
         base_url,
@@ -858,22 +1196,67 @@ def _fetch_connector_objects_page(
         cursor=cursor,
     )
     if endpoint is None:
+        if protection_policy is not None:
+            raise HTTPException(502, "filtered_enumeration_unavailable")
         return None
-    request = urllib_request.Request(endpoint, method="GET", headers={"Accept": "application/json"})
+    if protection_policy is None:
+        request = urllib_request.Request(endpoint, method="GET", headers={"Accept": "application/json"})
+    else:
+        request = urllib_request.Request(endpoint.split("?", 1)[0] + "/query", method="POST",
+            data=json.dumps({"scope": scope, "limit": limit, "cursor": cursor,
+                             "protection_policy": protection_policy}).encode(),
+            headers={"Accept": "application/json", "Content-Type": "application/json"})
     try:
-        with urllib_request.urlopen(request, timeout=30.0) as response:
+        with urllib_request.urlopen(request, timeout=timeout_seconds) as response:
             body = response.read().decode("utf-8") or "{}"
     except urllib_error.HTTPError as exc:
-        if exc.code == 404:
+        if protection_policy is None and exc.code == 404:
             return None
         raise HTTPException(status_code=502, detail={"code": "connector_object_listing_http_error", "status_code": exc.code}) from exc
-    except (urllib_error.URLError, TimeoutError):
+    except (urllib_error.URLError, TimeoutError) as exc:
+        if protection_policy is not None:
+            raise HTTPException(502, "filtered_enumeration_unavailable") from exc
         return None
     try:
         payload = json.loads(body)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        if protection_policy is not None:
+            raise HTTPException(502, "invalid_filtered_enumeration_response") from exc
         return None
+    if protection_policy is not None and (not isinstance(payload, dict) or not payload.get("selection_applied")):
+        raise HTTPException(502, "connector_did_not_apply_selection")
     return payload if isinstance(payload, dict) else None
+
+
+def _connector_selection_policy(scope, integration, instances):
+    """Only push down when every live service replica advertises support."""
+    live = [row for row in instances if row.expires_at > utcnow()]
+    if not live or not all(row.capabilities.get("enumeration_filter") and (row.labels.get("selection") or {}).get("format") == "rsync-filter-v3" for row in live):
+        return None
+    from dsx_connect_v2.control_plane.config_models import resolve_policy_runtime_config
+    policy = resolve_policy_runtime_config(integration.config, scope.post_scan_policy)
+    return policy.model_dump(mode="json", exclude_none=True, include={
+        "protection_filter", "malicious_verdict", "non_compliance", "not_scanned", "remediation_plan_by_verdict"})
+
+
+def _protection_listing_predicate(scope, integration):
+    from shared.protection.filters import ProtectionFilter, relative_path
+    from dsx_connect_v2.control_plane.config_models import resolve_policy_runtime_config
+    policy = resolve_policy_runtime_config(integration.config, scope.post_scan_policy)
+    selection = ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+    def accept(item):
+        metadata = item.get("metadata") or {}
+        data = {"path": item.get("location"), "metainfo": item.get("display_name")}
+        if metadata.get("issue_key") and metadata.get("filename"):
+            data["protectionPath"] = metadata["issue_key"] + "/" + metadata["filename"]
+        try:
+            path = relative_path(scope.resource_selector, item.get("identity") or "", data, platform=integration.platform)
+        except ValueError as exc:
+            if selection.has_rules:
+                raise HTTPException(422, {"code": str(exc)}) from exc
+            path = str(item.get("display_name") or item.get("location") or "").strip("/")
+        return selection.allows(path, repository_path=item.get("identity"))
+    return accept, selection
 
 
 def _fetch_connector_object_listing(
@@ -882,12 +1265,22 @@ def _fetch_connector_object_listing(
     *,
     scope: str,
     max_items: int,
+    accept=None,
+    protection_policy: dict | None = None,
+    on_page=None,
+    should_stop=None,
 ) -> tuple[list[dict[str, Any]], bool, int]:
     objects: list[dict[str, Any]] = []
     cursor: str | None = None
     pages = 0
     supported = False
+    seen_cursors = set()
     while len(objects) < max_items:
+        if should_stop and should_stop():
+            raise HTTPException(409, "scan_preparation_cancelled")
+        if cursor in seen_cursors:
+            raise HTTPException(502, "connector_cursor_did_not_advance")
+        seen_cursors.add(cursor)
         page_limit = min(1000, max_items - len(objects))
         payload = _fetch_connector_objects_page(
             base_url,
@@ -895,22 +1288,31 @@ def _fetch_connector_object_listing(
             scope=scope,
             limit=page_limit,
             cursor=cursor,
+            **({"protection_policy": protection_policy} if protection_policy is not None else {}),
         )
         if payload is None:
+            if protection_policy is not None:
+                raise HTTPException(502, "filtered_enumeration_unavailable")
             return objects, supported, pages
         supported = not bool(payload.get("unsupported"))
         if not supported:
+            if protection_policy is not None:
+                raise HTTPException(502, "filtered_enumeration_not_supported")
             return objects, supported, pages
         if str(payload.get("status") or "success").lower() != "success":
+            if protection_policy is not None:
+                raise HTTPException(502, "filtered_enumeration_failed")
             return objects, False, pages
         pages += 1
         for raw in payload.get("objects") or []:
             if isinstance(raw, dict):
                 identity = str(raw.get("identity") or "").strip()
-                if identity:
+                if identity and (accept is None or accept(raw)):
                     objects.append(raw)
                     if len(objects) >= max_items:
                         break
+        if on_page:
+            on_page(pages, len(objects))
         cursor = payload.get("next_cursor") or payload.get("nextCursor")
         if not cursor:
             break
@@ -950,71 +1352,6 @@ def _scope_relative_object_path(scope_selector: str, object_identity: str) -> st
     return identity
 
 
-def _fetch_connector_assets(
-    base_url: str | None,
-    connector_name: str | None,
-    *,
-    asset_type: str,
-    source: str,
-    limit: int,
-    cursor: str | None,
-    asset_filter_mode: str | None = None,
-    asset_filter_value: str | None = None,
-) -> dict[str, Any]:
-    endpoint = _build_connector_assets_url(
-        base_url,
-        connector_name,
-        asset_type=asset_type,
-        source=source,
-        limit=limit,
-        cursor=cursor,
-        asset_filter_mode=asset_filter_mode,
-        asset_filter_value=asset_filter_value,
-    )
-    if endpoint is None:
-        return {
-            "asset_type": asset_type,
-            "source": source,
-            "status": "unsupported",
-            "assets": [],
-            "unsupported": True,
-            "message": "connector_endpoint_not_configured",
-        }
-    request = urllib_request.Request(endpoint, method="GET", headers={"Accept": "application/json"})
-    try:
-        with urllib_request.urlopen(request, timeout=10.0) as response:
-            body = response.read().decode("utf-8") or "{}"
-            return json.loads(body)
-    except urllib_error.HTTPError as exc:
-        raw = exc.read()
-        connector_detail: dict[str, Any] | str | None = None
-        if raw:
-            text = raw.decode("utf-8", errors="replace")
-            try:
-                connector_detail = json.loads(text)
-            except json.JSONDecodeError:
-                connector_detail = text
-        if exc.code == 404:
-            return {
-                "asset_type": asset_type,
-                "source": source,
-                "status": "unsupported",
-                "assets": [],
-                "unsupported": True,
-                "message": "asset_discovery_not_supported",
-            }
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "code": "connector_asset_discovery_http_error",
-                "status_code": exc.code,
-                "connector_detail": connector_detail,
-            },
-        ) from exc
-    except (urllib_error.URLError, TimeoutError) as exc:
-        raise HTTPException(status_code=502, detail={"code": "connector_asset_discovery_transport_error", "message": str(exc)}) from exc
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=502, detail={"code": "connector_asset_discovery_invalid_json"}) from exc
 
 
 def _probe_connector_health(base_url: str | None, connector_name: str | None) -> ConnectorHealthStatus:
@@ -1239,20 +1576,6 @@ def _connector_instance_health(connector_instances: list[ConnectorInstanceRecord
     )
 
 
-def _connector_asset_endpoint(
-    integration: IntegrationRecord,
-    connector_instances: list[ConnectorInstanceRecord],
-) -> tuple[str | None, str | None]:
-    live_instances = [instance for instance in connector_instances if instance.expires_at > utcnow()]
-    if live_instances:
-        priority = {"healthy": 0, "degraded": 1, "unknown": 2, "unhealthy": 3}
-        instance = sorted(live_instances, key=lambda item: priority.get(item.health, 99))[0]
-        return instance.base_url, None
-    runtime = parse_integration_runtime_config(integration.config)
-    proxy = runtime.reader.proxy if runtime.reader is not None else None
-    if proxy is None:
-        return None, None
-    return proxy.base_url, proxy.connector_name
 
 
 def _list_ui_integration_summaries(service: ControlPlaneService) -> list[UIIntegrationSummary]:
@@ -1471,18 +1794,23 @@ def _selector_key(value: str | None) -> str:
     return str(value or "").strip().strip("/")
 
 
-def _default_asset_type_for_platform(platform: str | None) -> str:
-    normalized = str(platform or "").strip().lower().replace("-", "_")
-    if normalized == "filesystem":
-        return "folder"
-    return "bucket"
 
 
-def _effective_asset_type(requested_type: str | None, integration: IntegrationRecord) -> str:
-    normalized = str(requested_type or "").strip().lower()
-    if not normalized or normalized == "auto":
-        return _default_asset_type_for_platform(integration.platform)
-    return normalized
+
+
+def _protected_subpaths(selector: str, scopes: list[ProtectedScopeRecord]) -> list[dict[str, Any]]:
+    from dsx_connect_v2.control_plane.service import normalize_selector
+    parent = normalize_selector("path", selector).rstrip("/") + "/"
+    children = []
+    for scope in scopes:
+        if scope.scope_type != "path" or not normalize_selector("path", scope.resource_selector).startswith(parent):
+            continue
+        policy = scope.post_scan_policy or {}
+        children.append({"scope_id": scope.scope_id, "display_name": scope.display_name,
+            "selector": scope.resource_selector, "enabled": scope.enabled,
+            "policy_id": policy.get("policy_id"),
+            "profile_name": policy.get("display_name") or policy.get("name") or policy.get("policy_id") or "Default Protection Profile"})
+    return sorted(children, key=lambda child: child["selector"])
 
 
 def _coverage_for_selector(selector: str, scopes: list[ProtectedScopeRecord]) -> tuple[str, str | None]:
@@ -1494,7 +1822,19 @@ def _coverage_for_selector(selector: str, scopes: list[ProtectedScopeRecord]) ->
         }
         if key in candidates:
             return ("protected" if scope.enabled else "disabled"), scope.scope_id
+    if any(child["enabled"] for child in _protected_subpaths(selector, scopes)):
+        return "partial", None
     return "unprotected", None
+
+
+def _remember_discovered_assets(control_plane, integration_id, payload, asset_type):
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if not db_url or payload.get("unsupported") or payload.get("status") not in {None, "success"}:
+        return
+    from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore
+    from dsx_connect_v2.control_plane.coverage_inventory import store_page
+    with ProtectionCoverageStore(db_url)._connect() as conn:
+        store_page(conn, integration_id, str(payload.get("asset_type") or asset_type), payload.get("assets") or [])
 
 
 def _summarize_assets(
@@ -1521,6 +1861,7 @@ def _summarize_assets(
                 selector=selector,
                 coverage_state=coverage_state,
                 matching_scope_id=matching_scope_id,
+                protected_subpaths=_protected_subpaths(selector, scopes),
                 metadata=raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {},
             )
         )
@@ -1681,6 +2022,7 @@ def _summarize_protected_assets_for_integration(
                 selector=asset.selector,
                 coverage_state=asset.coverage_state,
                 matching_scope_id=asset.matching_scope_id,
+                protected_subpaths=asset.protected_subpaths,
                 policy=_effective_scope_policy(
                     integration=integration,
                     scopes_by_id=scopes_by_id,
@@ -1807,7 +2149,7 @@ def _policy_outcome_rules(definition: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _list_policy_summaries(control_plane: ControlPlaneService, *, integration_id: str | None = None) -> list[UIPolicySummary]:
+def _list_policy_summaries(control_plane: ControlPlaneService, *, integration_id: str | None = None, include_assignments: bool = True) -> list[UIPolicySummary]:
     integrations = control_plane.list_integrations()
     if integration_id is not None:
         integrations = [integration for integration in integrations if integration.integration_id == integration_id]
@@ -1841,15 +2183,18 @@ def _list_policy_summaries(control_plane: ControlPlaneService, *, integration_id
         if existing is None:
             existing = UIPolicySummary(
                 policy_id=policy_id,
-                display_name=str(definition.get("policy_id") or scope.display_name or integration.display_name),
+                display_name=str(scope.post_scan_policy.get("display_name")
+                                 or (integration.config.get("policy") or {}).get("display_name")
+                                 or definition.get("policy_id") or scope.display_name or integration.display_name),
                 status="active" if scope.enabled else "disabled",
                 definition=definition,
                 outcome_rules=_policy_outcome_rules(definition),
                 updated_at=scope.updated_at.isoformat(),
             )
             policies[policy_id] = existing
-        existing.assignments.append(assignment)
-        existing.assigned_assets = len(existing.assignments)
+        if include_assignments:
+            existing.assignments.append(assignment)
+        existing.assigned_assets += 1
         if assignment.enabled:
             existing.status = "active"
         if existing.updated_at is None or scope.updated_at.isoformat() > existing.updated_at:
@@ -1965,15 +2310,23 @@ async def set_ui_integration_enabled(
 
 
 @router.get("/overview", response_model=UIOverview)
-async def get_ui_overview(
+def get_ui_overview(
+    integration_id: str | None = None,
     control_plane: ControlPlaneService = Depends(get_control_plane_service),
     job_service: JobService = Depends(get_job_service),
 ) -> UIOverview:
     summaries = _list_ui_integration_summaries(control_plane)
     scopes = control_plane.list_scopes()
-    jobs = job_service.list_jobs(limit=50)
+    if integration_id is not None:
+        summaries = [row for row in summaries if row.integration.integration_id == integration_id]
+        scopes = [scope for scope in scopes if scope.integration_id == integration_id]
+    jobs = [job for job in job_service.list_jobs(integration_id=integration_id, limit=50)
+            if job.job_type != bulk_protection.JOB_TYPE]
     job_summaries = [_summarize_job(job_service, job) for job in jobs]
-    return UIOverview(integrations=summaries, scopes=scopes, jobs=jobs, job_summaries=job_summaries)
+    return UIOverview(
+        integrations=summaries, scopes=scopes, jobs=jobs, job_summaries=job_summaries,
+        scan_scheduler_enabled=settings.scan_scheduler_enabled,
+    )
 
 
 @router.get("/jobs", response_model=list[UIJobSummary])
@@ -1988,37 +2341,219 @@ async def list_ui_jobs(
 
 
 @router.get("/scan-results", response_model=UIScanResultsResponse)
-async def list_scan_results(
+def list_scan_results(
+    request: Request,
+    response: Response,
+    completed_start: datetime | None = None,
+    completed_end: datetime | None = None,
+    job_id: str | None = None,
     integration_id: str | None = None,
     state: str | None = None,
+    integration_ids: list[str] = Query(default=[], max_length=5),
     limit: int = Query(default=50, ge=1, le=200),
     item_limit: int = Query(default=100, ge=1, le=1000),
     stats_item_limit: int = Query(default=1000, ge=1, le=5000),
     job_service: JobService = Depends(get_job_service),
     control_plane: ControlPlaneService = Depends(get_control_plane_service),
 ) -> UIScanResultsResponse:
-    jobs = job_service.list_jobs(integration_id=integration_id, state=state, limit=limit)
-    results = [
-        _summarize_scan_result(job_service, job, item_limit=item_limit, stats_item_limit=stats_item_limit)
-        for job in jobs
-    ]
+    matching_jobs = None
+    if (completed_start is None) != (completed_end is None):
+        raise HTTPException(status_code=422, detail="completed_start and completed_end must be provided together")
+    if integration_ids and completed_start is None:
+        raise HTTPException(status_code=422, detail="A completed interval is required for multiple connectors")
+    if completed_start is not None:
+        _validate_scan_interval(completed_start, completed_end)
+        from dsx_connect_v2.jobs.dashboard import dashboard_scan_job_ids
+        ids = dashboard_scan_job_ids(
+            job_service.repo, completed_start, completed_end, integration_id, frozenset(integration_ids),
+        )
+        jobs = [job for key in ids if (job_id is None or key == job_id)
+                if (job := job_service.repo.get_job(key)) is not None]
+        jobs = [job for job in jobs if (integration_id is None or job.integration_id == integration_id)
+                and (state is None or job.state == state)]
+        jobs.sort(key=lambda job: (job.created_at, job.job_id), reverse=True)
+        matching_jobs = len(jobs)
+        jobs = jobs[:limit]
+    elif job_id is not None:
+        job = job_service.repo.get_job(job_id)
+        jobs = [job] if job and (integration_id is None or job.integration_id == integration_id) and (state is None or job.state == state) else []
+    else:
+        jobs = job_service.list_jobs(integration_id=integration_id, state=state, limit=limit)
+    jobs = [job for job in jobs if job.job_type != bulk_protection.JOB_TYPE]
     integration_names = {i.integration_id: i.display_name for i in control_plane.list_integrations()}
-    scope_names = {s.scope_id: s.display_name for s in control_plane.list_scopes()}
+    target_integrations = {i.integration_id: i for i in control_plane.list_integrations()}
+    target_scopes = control_plane.list_scopes()
+    scope_names = {s.scope_id: s.display_name for s in target_scopes}
+    storage_platforms = {"gcs", "s3", "aws_s3", "azure", "azure_blob", "azure_blob_storage"}
+    asset_names = {
+        scope.scope_id: scope.resource_selector
+        if target_integrations.get(scope.integration_id) and target_integrations[scope.integration_id].platform in storage_platforms
+        else scope.display_name
+        for scope in target_scopes
+    }
+    revisions = job_service.repo.scan_result_revisions([job.job_id for job in jobs])
+    job_keys = [(job.job_id, job.model_dump_json(), revisions[job.job_id], item_limit, stats_item_limit)
+                for job in jobs]
+    revision_data = ("scan-results-v1", sorted(request.query_params.multi_items()), matching_jobs,
+                     job_keys, sorted(integration_names.items()), sorted(scope_names.items()), sorted(asset_names.items()))
+    digest = hashlib.sha256(json.dumps(revision_data).encode()).hexdigest()
+    etag = 'W/"' + digest + '"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    validators = [value.strip().removeprefix("W/")
+                  for value in request.headers.get("if-none-match", "").split(",")]
+    if "*" in validators or etag.removeprefix("W/") in validators:
+        return Response(status_code=304, headers=headers)
+    response.headers.update(headers)
+    cache = request.app.state.scan_result_cache
+    results = [cache.get(key, lambda job=job: _summarize_scan_result(
+        job_service, job, item_limit=item_limit, stats_item_limit=stats_item_limit,
+    )) for job, key in zip(jobs, job_keys)]
     for result in results:
         result.target.connector_name = integration_names.get(result.job.integration_id) or result.job.payload.get("connectorName")
         result.target.scope_name = scope_names.get(result.job.scope_id)
+        result.target.asset_name = asset_names.get(result.job.scope_id)
     return UIScanResultsResponse(
+        matching_jobs=matching_jobs,
         results=results,
         stats=_summarize_scan_results_stats(results),
     )
 
 
+class UIProfileValidationRequest(BaseModel):
+    definition: dict[str, Any]
+
+
+@router.post("/policies/validate")
+def validate_profile(payload: UIProfileValidationRequest):
+    from dsx_connect_v2.control_plane.config_models import parse_policy_runtime_config
+    from shared.protection.filters import ProtectionFilter
+    try:
+        policy = parse_policy_runtime_config(payload.definition)
+        selection = ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid filter or quarantine path. Use bare include patterns such as dsx-connect/*, inline rsync +/− rules, or --include/--exclude/--filter/-f arguments. External rule files, transfer options, and unsupported modifiers are not accepted.") from exc
+    return {"status": "success", "always_excluded": list(selection.quarantine)}
+
+
+@router.post("/policies/test-selection")
+def test_profile_selection(
+    payload: UISelectionTestRequest,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    """Read a bounded metadata sample; never save policy or submit scan work."""
+    from shared.protection.filters import relative_path
+    from dsx_connect_v2.control_plane.config_models import parse_policy_runtime_config
+    try:
+        definition = parse_policy_runtime_config(payload.definition).model_dump(mode="json", exclude_none=True)
+        scope = control_plane.get_scope_or_404(payload.scope_id)
+        integration = control_plane.get_integration_or_404(scope.integration_id)
+        draft_scope = scope.model_copy(update={"post_scan_policy": definition})
+        accept, _ = _protection_listing_predicate(draft_scope, integration)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid file-selection rules or quarantine path") from exc
+    instances = control_plane.list_connector_instances(integration_id=scope.integration_id)
+    base_url, connector_name = _connector_asset_endpoint(integration, instances)
+    selection_policy = _connector_selection_policy(draft_scope, integration, instances)
+    cursor = None
+    seen = set()
+    samples = []
+    pages = 0
+    has_more = False
+    warning = None
+    deadline = monotonic() + 8
+    for _ in range(12):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            has_more = True
+            break
+        if cursor in seen:
+            raise HTTPException(502, "Connector pagination did not advance")
+        seen.add(cursor)
+        # Use the same connector-side selection as a real enumeration. Legacy
+        # connectors retain bounded core-side filtering before the sample limit.
+        try:
+            page = _fetch_connector_objects_page(base_url, connector_name,
+                scope=scope.resource_selector, limit=(10-len(samples)) if selection_policy is not None else 100, cursor=cursor,
+                **({"protection_policy": selection_policy} if selection_policy is not None else {}),
+                timeout_seconds=min(5, remaining))
+        except HTTPException:
+            if not samples:
+                raise
+            page = None
+        if not page or page.get("unsupported") or str(page.get("status", "success")).lower() != "success":
+            if samples or monotonic() >= deadline:
+                has_more = True
+                warning = "Preview stopped before enumeration finished; showing the samples collected."
+                break
+            raise HTTPException(502, "Connector could not provide a file sample")
+        pages += 1
+        processed = 0
+        for processed, item in enumerate(page.get("objects") or [], 1):
+            if not isinstance(item, dict) or not item.get("identity"):
+                continue
+            if not accept(item):
+                continue
+            metadata = item.get("metadata") or {}
+            data = {"path": item.get("location")}
+            if metadata.get("issue_key") and metadata.get("filename"):
+                data["protectionPath"] = metadata["issue_key"] + "/" + metadata["filename"]
+            try:
+                path = relative_path(scope.resource_selector, item["identity"], data, platform=integration.platform)
+            except ValueError as exc:
+                raise HTTPException(422, "Connector did not provide a usable scope-relative file path") from exc
+            samples.append({"path": path, "included": True, "size_bytes": item.get("size_in_bytes")})
+            if len(samples) == 10:
+                break
+        cursor = page.get("next_cursor") or page.get("nextCursor")
+        has_more = bool(cursor) or len(page.get("objects") or []) > processed
+        if len(samples) == 10 or not cursor:
+            break
+    return {"scope_id": scope.scope_id, "scope_name": scope.display_name,
+            "samples": samples, "sample_limit": 10, "has_more": has_more, "pages": pages, "warning": warning,
+            "included": len(samples),
+            "filter_execution": "connector" if selection_policy is not None else "control_plane"}
+
+
+@router.get("/policies/{policy_id}/assignments")
+def list_policy_assignments(
+    policy_id: str,
+    query: str = Query(default="", max_length=256),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict:
+    integrations = {row.integration_id: row for row in control_plane.list_integrations()}
+    matches = 0
+    page = []
+    needle = query.strip().casefold()
+    for scope in sorted(control_plane.list_scopes(), key=lambda row: row.scope_id):
+        integration = integrations.get(scope.integration_id)
+        if integration is None:
+            continue
+        source = _policy_source(integration, scope)
+        if source is None:
+            continue
+        definition = resolve_policy_runtime_config(integration.config, scope.post_scan_policy).model_dump(mode="json", exclude_none=True)
+        if _policy_identity(integration, scope, definition, source) != policy_id:
+            continue
+        if needle and needle not in " ".join((integration.display_name, scope.display_name, scope.resource_selector)).casefold():
+            continue
+        if offset <= matches < offset + limit:
+            page.append(UIPolicyAssignmentSummary(
+                integration_id=integration.integration_id, integration_display_name=integration.display_name,
+                scope_id=scope.scope_id, scope_display_name=scope.display_name,
+                selector=scope.resource_selector, enabled=scope.enabled, source=source).model_dump())
+        matches += 1
+    return {"assignments": page, "total": matches, "offset": offset, "limit": limit}
+
+
 @router.get("/policies", response_model=UIPoliciesResponse)
 async def list_policies(
     integration_id: str | None = None,
+    include_assignments: bool = True,
     control_plane: ControlPlaneService = Depends(get_control_plane_service),
 ) -> UIPoliciesResponse:
-    return UIPoliciesResponse(policies=_list_policy_summaries(control_plane, integration_id=integration_id))
+    return UIPoliciesResponse(policies=_list_policy_summaries(control_plane, integration_id=integration_id, include_assignments=include_assignments))
 
 
 @router.get("/integrations/{integration_id}/assets", response_model=UIAssetDiscoveryResponse)
@@ -2039,7 +2574,7 @@ async def discover_integration_assets(
         integration,
         control_plane.list_connector_instances(integration_id=integration_id),
     )
-    asset_payload = _fetch_connector_assets(
+    asset_payload = await run_in_threadpool(_fetch_connector_assets,
         base_url,
         connector_name,
         asset_type=effective_asset_type,
@@ -2049,6 +2584,7 @@ async def discover_integration_assets(
         asset_filter_mode=normalized_filter_mode,
         asset_filter_value=asset_filter_value,
     )
+    _remember_discovered_assets(control_plane, integration_id, asset_payload, effective_asset_type)
     scopes = control_plane.list_scopes(integration_id=integration_id)
     return _summarize_assets(
         integration_id=integration_id,
@@ -2059,13 +2595,106 @@ async def discover_integration_assets(
     )
 
 
+def _asset_scan_schedules(
+    job_service: JobService, scopes: list[ProtectedScopeRecord],
+) -> dict[str, ScanSchedule]:
+    if not settings.scan_scheduler_enabled:
+        return {}
+    return _scan_schedule_store(job_service).list_for_scopes([scope.scope_id for scope in scopes])
+
+
+def _scope_has_monitoring(scope: ProtectedScopeRecord | None) -> bool:
+    return bool(scope and scope.enabled and scope.mode == "monitor")
+
+
+def _scope_schedule_status(scope: ProtectedScopeRecord, schedule: ScanSchedule | None) -> str:
+    if schedule is None:
+        return "none"
+    return "scheduled" if schedule.enabled and scope.enabled else "paused"
+
+
+_SCOPE_VIEW_CURSOR = "@protected-scopes"
+
+
+def _list_configured_scope_assets(
+    *, scopes, integrations, schedules, schedule_status, monitoring, coverage_state,
+    filter_mode, filter_value, asset_type, descending, cursor_map, limit, job_service,
+) -> UIAssetsProtectedResponse:
+    integrations_by_id = {integration.integration_id: integration for integration in integrations}
+    matching = []
+    for scope in scopes:
+        schedule = schedules.get(scope.scope_id)
+        if schedule_status and _scope_schedule_status(scope, schedule) not in schedule_status:
+            continue
+        monitoring_configured = _scope_has_monitoring(scope)
+        if monitoring and monitoring_configured != (monitoring == "on"):
+            continue
+        if coverage_state and ("protected" if scope.enabled else "disabled") not in coverage_state:
+            continue
+        integration = integrations_by_id[scope.integration_id]
+        asset, = _summarize_scope_backed_protected_assets_for_integration(
+            integration=integration, scopes=[scope], asset_type=_effective_asset_type(asset_type, integration),
+            scopes_by_id={scope.scope_id: scope}, job_service=job_service, latest_jobs_by_scope={},
+        )
+        asset.scan_schedule = schedule
+        asset.monitoring_configured = monitoring_configured
+        if _asset_matches_filter(asset, mode=filter_mode, value=filter_value):
+            matching.append(asset)
+    if schedule_status == {"scheduled"}:
+        def next_run_key(asset: UIProtectedAssetSummary) -> tuple[bool, float, str]:
+            next_run = asset.scan_schedule.next_run_at if asset.scan_schedule else None
+            timestamp = next_run.timestamp() if next_run else 0.0
+            return next_run is None, -timestamp if descending else timestamp, asset.matching_scope_id or ""
+
+        matching.sort(key=next_run_key)
+    raw_offset = (cursor_map or {}).get(_SCOPE_VIEW_CURSOR) or "0"
+    if not raw_offset.isascii() or not raw_offset.isdigit() or len(raw_offset) > 10:
+        raise HTTPException(422, "Invalid protected scope cursor")
+    offset = int(raw_offset)
+    page = matching[offset:offset + limit]
+    latest = _latest_jobs_by_scope(job_service, integration_ids={asset.integration_id for asset in page}) if page else {}
+    for asset in page:
+        asset.last_scan, asset.findings = _protected_asset_last_scan(job_service, latest.get(asset.matching_scope_id or ""))
+    following = offset + len(page)
+    return UIAssetsProtectedResponse(
+        assets=page,
+        next_cursors={_SCOPE_VIEW_CURSOR: str(following) if following < len(matching) else None},
+    )
+
+
+def _protected_asset_count(control_plane, integrations, scopes):
+    from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore
+    selected = {row.integration_id for row in integrations if row.enabled}
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if db_url:
+        return ProtectionCoverageStore(db_url).protected_count(selected)
+    # In-memory mode has only configured inventory, deduplicated just like coverage.
+    return len({(row.integration_id, row.resource_selector.strip().strip('/'))
+                for row in scopes if row.enabled and row.integration_id in selected})
+
+
+def _protected_asset_counts(control_plane, integrations, scopes):
+    db_url = getattr(control_plane.repo, "db_url", None)
+    if db_url:
+        from dsx_connect_v2.control_plane.coverage import ProtectionCoverageStore
+        return ProtectionCoverageStore(db_url).asset_counts({row.integration_id for row in integrations})
+    return {'discovered': 0, 'protected': _protected_asset_count(control_plane, integrations, scopes)}
+
+
 @router.get("/assets/protected", response_model=UIAssetsProtectedResponse)
-async def list_protected_assets(
+def list_protected_assets(
     connector_type: str | None = Query(default=None),
     integration_id: str | None = Query(default=None),
+    integration_ids: list[str] = Query(default=[]),
+    cursors: str | None = Query(default=None),
     asset_type: str = Query(default="auto", alias="type"),
     source: str = Query(default="all"),
     coverage_state: str | None = Query(default=None),
+    coverage_states: list[Literal["unprotected", "protected", "partial", "disabled", "unknown"]] = Query(default=[]),
+    schedule_statuses: list[Literal["scheduled", "paused", "none"]] = Query(default=[]),
+    schedule_status: Literal["scheduled", "paused", "none"] | None = None,
+    monitoring: Literal["on", "off"] | None = None,
+    next_run_order: Literal["asc", "desc"] = "asc",
     limit: int = Query(default=100, ge=1, le=1000),
     cursor: str | None = Query(default=None),
     asset_filter_mode: str | None = Query(default=None),
@@ -2074,56 +2703,106 @@ async def list_protected_assets(
     job_service: JobService = Depends(get_job_service),
 ) -> UIAssetsProtectedResponse:
     normalized_filter_mode = _normalize_asset_filter_mode(asset_filter_mode)
+    cursor_map = None
+    if cursors is not None:
+        try:
+            cursor_map = json.loads(cursors)
+        except (ValueError, TypeError):
+            raise HTTPException(422, "Invalid connector cursors")
+        if not isinstance(cursor_map, dict) or len(cursor_map) > 1000 or any(not isinstance(k, str) or (v is not None and not isinstance(v, str)) for k, v in cursor_map.items()):
+            raise HTTPException(422, "Connector cursors must map connector IDs to strings or null")
+    if len(integration_ids) > 1000:
+        raise HTTPException(422, "Select at most 1,000 connectors")
     integrations = control_plane.list_integrations()
+    if integration_ids:
+        integrations = [integration for integration in integrations if integration.integration_id in integration_ids]
     if integration_id is not None:
         integrations = [integration for integration in integrations if integration.integration_id == integration_id]
     if connector_type is not None:
         integrations = [integration for integration in integrations if integration.platform == connector_type]
 
-    scopes = control_plane.list_scopes()
+    selected_integration_ids = {integration.integration_id for integration in integrations}
+    scopes = [scope for scope in control_plane.list_scopes() if scope.integration_id in selected_integration_ids]
+    schedules = _asset_scan_schedules(job_service, scopes)
     scopes_by_id = {scope.scope_id: scope for scope in scopes}
-    latest_jobs = _latest_jobs_by_scope(
-        job_service,
-        integration_ids={integration.integration_id for integration in integrations},
-    )
+    latest_jobs = {}
     assets: list[UIProtectedAssetSummary] = []
     unsupported_integrations: list[str] = []
     failed_integrations: list[dict[str, Any]] = []
-    next_cursors: dict[str, str | None] = {}
-    normalized_coverage_state = str(coverage_state or "").strip().lower() or None
-    if normalized_coverage_state == "all":
-        normalized_coverage_state = None
+    # An empty map begins a bounded multi-connector page. Null marks an exhausted connector.
+    paged = cursor_map is not None
+    if cursor_map == {}:
+        cursor_map = {integration.integration_id: "" for integration in integrations}
+    next_cursors: dict[str, str | None] = {integration.integration_id: cursor_map.get(integration.integration_id) for integration in integrations} if paged else {}
+    normalized_coverage_state = set(coverage_states)
+    legacy_coverage = str(coverage_state or "").strip().lower()
+    if legacy_coverage and legacy_coverage != "all":
+        normalized_coverage_state.add(legacy_coverage)
+    selected_schedule_statuses = set(schedule_statuses)
+    if schedule_status:
+        selected_schedule_statuses.add(schedule_status)
+
+    # Scheduled and monitoring scopes come from the control plane. Filtering
+    # and ordering them here includes scopes whose connector discovery is down.
+    configured_coverage_only = bool(normalized_coverage_state) and normalized_coverage_state <= {"protected", "disabled"}
+    if configured_coverage_only or (selected_schedule_statuses and "none" not in selected_schedule_statuses) or monitoring == "on":
+        result = _list_configured_scope_assets(
+            scopes=scopes, integrations=integrations, schedules=schedules, schedule_status=selected_schedule_statuses,
+            monitoring=monitoring, coverage_state=normalized_coverage_state, filter_mode=normalized_filter_mode,
+            filter_value=asset_filter_value, asset_type=asset_type, descending=next_run_order == "desc", cursor_map=cursor_map,
+            limit=limit, job_service=job_service,
+        )
+        counts = _protected_asset_counts(control_plane, integrations, scopes)
+        support = {row.integration_id: control_plane.monitoring_supported(row.integration_id) for row in integrations}
+        for asset in result.assets:
+            asset.monitoring_supported = support[asset.integration_id]
+        result.protected_asset_count = counts["protected"]
+        result.discovered_asset_count = counts["discovered"]
+        return result
 
     for integration in integrations:
+        if paged and len(assets) >= limit:
+            break
+        if cursor_map is not None and cursor_map.get(integration.integration_id) is None:
+            next_cursors[integration.integration_id] = None
+            continue
+        latest_jobs.update(_latest_jobs_by_scope(job_service, integration_ids={integration.integration_id}))
+        integration_scopes = [scope for scope in scopes if scope.integration_id == integration.integration_id]
         effective_asset_type = _effective_asset_type(asset_type, integration)
+        connector_cursor = cursor_map[integration.integration_id] if paged else cursor
+        scope_offset = int(connector_cursor.split(":", 1)[1]) if connector_cursor and connector_cursor.startswith("scopes:") and connector_cursor.split(":", 1)[1].isdigit() else 0
         base_url, connector_name = _connector_asset_endpoint(
             integration,
             control_plane.list_connector_instances(integration_id=integration.integration_id),
         )
         try:
-            asset_payload = _fetch_connector_assets(
+            asset_payload = {"unsupported": True, "asset_type": effective_asset_type, "assets": []} if scope_offset else _fetch_connector_assets(
                 base_url,
                 connector_name,
                 asset_type=effective_asset_type,
                 source=source,
-                limit=limit,
-                cursor=cursor,
+                limit=max(1, limit - len(assets)) if paged else limit,
+                cursor=connector_cursor or None,
                 asset_filter_mode=normalized_filter_mode,
                 asset_filter_value=asset_filter_value,
             )
         except HTTPException as exc:
             failed_integrations.append({"integration_id": integration.integration_id, "detail": exc.detail})
-            continue
+            next_cursors[integration.integration_id] = None
+            if not selected_schedule_statuses:
+                continue
+            # Mixed schedule choices still include known scopes when discovery is unavailable.
+            asset_payload = {"unsupported": True, "asset_type": effective_asset_type, "assets": []}
 
+        _remember_discovered_assets(control_plane, integration.integration_id, asset_payload, effective_asset_type)
         asset_response = _summarize_assets(
             integration_id=integration.integration_id,
             asset_payload=asset_payload,
-            scopes=control_plane.list_scopes(integration_id=integration.integration_id),
+            scopes=integration_scopes,
             requested_type=effective_asset_type,
             requested_source=source,
         )
         next_cursors[integration.integration_id] = asset_response.next_cursor
-        integration_scopes = control_plane.list_scopes(integration_id=integration.integration_id)
         if asset_response.unsupported:
             unsupported_integrations.append(integration.integration_id)
         if asset_response.unsupported and not asset_response.assets:
@@ -2143,9 +2822,18 @@ async def list_protected_assets(
                 job_service=job_service,
                 latest_jobs_by_scope=latest_jobs,
             )
-        if normalized_coverage_state is not None:
+        for asset in integration_assets:
+            scope = scopes_by_id.get(asset.matching_scope_id or "")
+            asset.monitoring_configured = _scope_has_monitoring(scope)
+            asset.scan_schedule = schedules.get(asset.matching_scope_id or "")
+        if selected_schedule_statuses:
+            integration_assets = [asset for asset in integration_assets
+                if _scope_schedule_status(scopes_by_id.get(asset.matching_scope_id or ""), asset.scan_schedule) in selected_schedule_statuses]
+        if monitoring == "off":
+            integration_assets = [asset for asset in integration_assets if not asset.monitoring_configured]
+        if normalized_coverage_state:
             integration_assets = [
-                asset for asset in integration_assets if asset.coverage_state == normalized_coverage_state
+                asset for asset in integration_assets if asset.coverage_state in normalized_coverage_state
             ]
         if normalized_filter_mode and asset_filter_value:
             integration_assets = [
@@ -2153,14 +2841,171 @@ async def list_protected_assets(
                 for asset in integration_assets
                 if _asset_matches_filter(asset, mode=normalized_filter_mode, value=asset_filter_value)
             ]
+        if paged and asset_response.unsupported and not asset_response.assets:
+            remaining = limit - len(assets)
+            total_scopes = len(integration_assets)
+            integration_assets = integration_assets[scope_offset:scope_offset + remaining]
+            following = scope_offset + len(integration_assets)
+            next_cursors[integration.integration_id] = f"scopes:{following}" if following < total_scopes else None
+        support = control_plane.monitoring_supported(integration.integration_id)
+        for asset in integration_assets:
+            asset.monitoring_supported = support
         assets.extend(integration_assets)
 
+    counts = _protected_asset_counts(control_plane, integrations, scopes)
     return UIAssetsProtectedResponse(
+        protected_asset_count=counts["protected"],
+        discovered_asset_count=counts["discovered"],
         assets=assets,
         unsupported_integrations=unsupported_integrations,
         failed_integrations=failed_integrations,
         next_cursors=next_cursors,
     )
+
+
+@router.post("/assets/bulk-protection/preview")
+def preview_bulk_protection(
+    payload: UIBulkProtectionRequest,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service),
+) -> dict:
+    if payload.action not in {"apply", "disable", "scan"}:
+        raise HTTPException(422, "Action must be apply, disable, or scan")
+    targets = [target.model_dump() for target in payload.targets]
+    if payload.all_matching:
+        selected_ids = list(dict.fromkeys(payload.integration_ids or ([payload.integration_id] if payload.integration_id else [])))
+        if not selected_ids or targets:
+            raise HTTPException(422, "Choose connectors for all matching assets; do not supply explicit targets")
+        for selected_id in selected_ids:
+            integration = control_plane.get_integration_or_404(selected_id)
+            scopes = control_plane.list_scopes(integration_id=integration.integration_id)
+            base_url, name = _connector_asset_endpoint(integration, control_plane.list_connector_instances(integration_id=integration.integration_id))
+            cursor, seen, pages = None, set(), 0
+            while True:
+                pages += 1
+                if pages > 100:
+                    raise HTTPException(422, "Discovery exceeded 100 pages; narrow the filters")
+                page = _fetch_connector_assets(base_url, name, asset_type=_effective_asset_type("auto", integration),
+                    source="all", limit=1000, cursor=cursor,
+                    asset_filter_mode="contains" if payload.asset_filter_value else None,
+                    asset_filter_value=payload.asset_filter_value)
+                response = _summarize_assets(integration_id=integration.integration_id, asset_payload=page,
+                    scopes=scopes, requested_type=_effective_asset_type("auto", integration), requested_source="all")
+                if response.unsupported or response.status != "success":
+                    raise HTTPException(409, f"Complete discovery is unavailable for {integration.display_name}; select explicit assets or exclude this connector")
+                for asset in response.assets:
+                    if payload.coverage_state and asset.coverage_state != payload.coverage_state:
+                        continue
+                    if payload.asset_filter_value and payload.asset_filter_value.casefold() not in (asset.display_name or asset.selector).casefold() and payload.asset_filter_value.casefold() not in asset.selector.casefold():
+                        continue
+                    targets.append({"integration_id": integration.integration_id, "selector": asset.selector, "display_name": asset.display_name})
+                if len(targets) > bulk_protection.MAX_TARGETS:
+                    raise HTTPException(422, "More than 10,000 matches; narrow the filters")
+                cursor = response.next_cursor
+                if not cursor:
+                    break
+                if cursor in seen:
+                    raise HTTPException(409, "Discovery repeated a page; selection was not completed")
+                seen.add(cursor)
+    return bulk_protection.prepare(control_plane, job_service, targets, action=payload.action,
+        policy=payload.policy, replace_existing=payload.replace_existing)
+
+
+@router.post("/assets/bulk-protection/{operation_id}/apply", status_code=202)
+def apply_bulk_protection(
+    operation_id: str,
+    background_tasks: BackgroundTasks,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service),
+) -> dict:
+    job = job_service.get_job_or_404(operation_id)
+    if job.job_type != bulk_protection.JOB_TYPE:
+        raise HTTPException(404, "Bulk operation not found")
+    if utcnow() - job.created_at > timedelta(minutes=30):
+        raise HTTPException(409, "Review expired; create a fresh selection")
+    if not job_service.repo.claim_protection_job(operation_id, "planned", "queued"):
+        raise HTTPException(409, "This operation is already submitted or no longer available")
+    def start_scan(scope_id):
+        return asyncio.run(scan_scope_selector(scope_id, UIScopeScanRequest(payload={"deferPublish": True}), control_plane, job_service))
+    background_tasks.add_task(bulk_protection.execute, control_plane, job_service, operation_id, start_scan)
+    return {"operation_id": operation_id, "state": "queued"}
+
+
+@router.get("/assets/bulk-protection")
+def recent_bulk_protection(job_service: JobService = Depends(get_job_service)) -> dict:
+    return {"operations": [bulk_protection.describe(job_service, job.job_id) for job in job_service.list_jobs(limit=500)
+        if job.job_type == bulk_protection.JOB_TYPE and job.state != "preparing"][:10]}
+
+
+@router.get("/assets/bulk-protection/{operation_id}")
+def get_bulk_protection(operation_id: str, include_outcomes: bool = False, job_service: JobService = Depends(get_job_service)) -> dict:
+    return bulk_protection.describe(job_service, operation_id, include_outcomes=include_outcomes)
+
+
+class UIProtectedSubpathRequest(BaseModel):
+    integration_id: str
+    parent_selector: str = Field(min_length=1)
+    subpath: str = Field(min_length=1, max_length=2048)
+    display_name: str = ""
+    mode: Literal["full_scan", "monitor"] = "full_scan"
+    definition: dict[str, Any] = Field(default_factory=dict)
+
+
+def _protected_subpath_selector(parent: str, subpath: str, platform: str) -> str:
+    from urllib.parse import quote, unquote, urlsplit
+    from shared.discovery.filters import normalize_path
+    supported = {"gcs", "google_cloud_storage", "s3", "aws_s3", "azure_blob", "azure_blob_storage", "filesystem", "sharepoint", "onedrive"}
+    if platform not in supported:
+        raise HTTPException(422, "This connector does not support folder/prefix roots")
+    if (subpath.startswith("/") or any(c in subpath for c in "*?[]#\\")
+            or urlsplit(subpath).scheme):
+        raise HTTPException(422, "Enter a literal relative folder/prefix, without wildcards or parent traversal")
+    try:
+        child = normalize_path(subpath.rstrip("/"))
+        normalize_path(unquote(child))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid relative folder/prefix") from exc
+    if not child:
+        raise HTTPException(422, "Enter a nonempty folder/prefix")
+    if platform in {"sharepoint", "onedrive"}:
+        child = quote(child, safe="/")
+    return parent.rstrip("/") + "/" + child
+
+
+@router.post("/assets/protected-subpath", response_model=ProtectedScopeRecord)
+def create_protected_subpath(payload: UIProtectedSubpathRequest,
+                             control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    integration = control_plane.get_integration_or_404(payload.integration_id)
+    selector = _protected_subpath_selector(payload.parent_selector, payload.subpath, integration.platform)
+    if not integration.enabled or not integration.capability_enumerate:
+        raise HTTPException(409, "An enabled connector with enumeration support is required")
+    if payload.mode == "monitor" and not integration.capability_monitor:
+        raise HTTPException(409, "This connector does not support monitoring")
+    # Check overlaps before contacting a provider. Creation repeats the invariant
+    # check under the control plane's normal mutation path.
+    from dsx_connect_v2.control_plane.service import selectors_overlap, normalize_selector
+    for scope in control_plane.list_scopes():
+        if scope.integration_id == integration.integration_id and scope.scope_type == "path" and selectors_overlap("path", scope.normalized_selector, normalize_selector("path", selector)):
+            raise HTTPException(409, f"This subpath overlaps existing asset '{scope.display_name}'. Review that protection first; no protection was changed.")
+    from dsx_connect_v2.control_plane.config_models import parse_policy_runtime_config
+    try:
+        policy = parse_policy_runtime_config(payload.definition)
+        from shared.protection.filters import ProtectionFilter
+        ProtectionFilter(policy.model_dump(mode="json", exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid protection profile") from exc
+    instances = control_plane.list_connector_instances(integration_id=integration.integration_id)
+    base_url, connector_name = _connector_asset_endpoint(integration, instances)
+    # Metadata only: confirm this connector can serve the selector. An empty
+    # object-store prefix is valid and need not contain a folder marker.
+    page = _fetch_connector_objects_page(base_url=base_url, connector_name=connector_name,
+                                         scope=selector, limit=1, cursor=None, timeout_seconds=5)
+    if page is None or page.get("unsupported"):
+        raise HTTPException(409, "Connector could not verify this folder/prefix")
+    return control_plane.create_scope(ProtectedScopeCreate(
+        integration_id=integration.integration_id, scope_type="path", resource_selector=selector,
+        display_name=payload.display_name.strip() or selector, mode=payload.mode,
+        enabled=True, post_scan_policy=payload.definition))
 
 
 @router.post("/assets/protected", response_model=ProtectedScopeRecord)
@@ -2218,6 +3063,118 @@ async def update_scope_policy(
     return control_plane.update_scope(scope_id, ProtectedScopeUpdate(post_scan_policy=payload.policy))
 
 
+@router.get("/scopes/{scope_id}/scan-preview")
+def preview_scope_scan(
+    scope_id: str,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+) -> dict[str, Any]:
+    scope = control_plane.get_scope_or_404(scope_id)
+    integration = control_plane.get_integration_or_404(scope.integration_id)
+    instances = control_plane.list_connector_instances(integration_id=scope.integration_id)
+    base_url, connector_name = _connector_asset_endpoint(integration, instances)
+    selection_policy = _connector_selection_policy(scope, integration, instances)
+    try:
+        page = _fetch_connector_objects_page(
+            base_url, connector_name, scope=scope.resource_selector, limit=1000, cursor=None,
+            **({"protection_policy": selection_policy} if selection_policy is not None else {}),
+        )
+    except HTTPException:
+        page = None
+    if not page or page.get("unsupported") or str(page.get("status") or "success").lower() != "success":
+        return {"count": None, "exact": False, "scan_limit": 10000}
+    accept, _ = _protection_listing_predicate(scope, integration)
+    objects = [item for item in (page.get("objects") or []) if isinstance(item, dict) and accept(item)]
+    count = sum(1 for item in objects if isinstance(item, dict) and str(item.get("identity") or "").strip())
+    return {
+        "count": count,
+        "exact": not bool(page.get("next_cursor") or page.get("nextCursor")),
+        "scan_limit": 10000,
+    }
+
+
+def _scan_schedule_store(job_service: JobService) -> ScanScheduleStore:
+    from dsx_connect_v2.jobs.postgres_repo import PostgresJobRepository
+
+    if not settings.scan_scheduler_enabled:
+        raise HTTPException(503, "Scan scheduling is disabled.")
+    if not isinstance(job_service.repo, PostgresJobRepository):
+        raise HTTPException(503, "Scan schedules require PostgreSQL.")
+    return ScanScheduleStore(job_service.repo.db_url)
+
+
+@router.get("/scopes/{scope_id}/scan-schedule", response_model=ScanSchedule | None)
+def get_scan_schedule(
+    scope_id: str,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service),
+) -> ScanSchedule | None:
+    control_plane.get_scope_or_404(scope_id)
+    return _scan_schedule_store(job_service).get(scope_id)
+
+
+@router.put("/scopes/{scope_id}/scan-schedule", response_model=ScanSchedule)
+def save_scan_schedule(
+    scope_id: str,
+    payload: ScanScheduleSettings,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service),
+) -> ScanSchedule:
+    scope = control_plane.get_scope_or_404(scope_id)
+    if payload.enabled and not scope.enabled:
+        raise HTTPException(409, "Enable protection before enabling a scan schedule.")
+    return _scan_schedule_store(job_service).save(scope_id, payload)
+
+
+def _find_prepared_scan_job(scope, request_id, job_service):
+    for job in job_service.list_jobs(integration_id=scope.integration_id, limit=1000):
+        if job.scope_id == scope.scope_id and job.payload.get("startRequestId") == request_id:
+            return {"request_id": request_id, "scope_id": scope.scope_id, "state": "accepted",
+                    "job_id": job.job_id, "job_state": job.state}
+    return None
+
+
+@router.post("/scopes/{scope_id}/scan-start", status_code=202)
+async def start_scope_scan_preparation(scope_id: str, payload: UIScopeScanRequest,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service)):
+    import uuid
+    from dsx_connect_v2.api.scan_preparations import preparations
+    scope = control_plane.get_scope_or_404(scope_id)
+    if not scope.enabled:
+        raise HTTPException(409, "Scope protection is disabled")
+    request_id = payload.client_request_id or str(uuid.uuid4())
+    existing = _find_prepared_scan_job(scope, request_id, job_service)
+    if existing:
+        return existing
+    payload = payload.model_copy(update={"client_request_id": request_id})
+    async def run(progress, cancelled, before_submit):
+        return await submit_scope_scan(scope_id, payload, control_plane, job_service,
+            on_page=progress, should_stop=cancelled, before_submit=before_submit)
+    return preparations.start(scope_id, request_id, run)
+
+
+@router.get("/scopes/{scope_id}/scan-start/{request_id}")
+def get_scope_scan_preparation(scope_id: str, request_id: str,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service),
+    job_service: JobService = Depends(get_job_service)):
+    from dsx_connect_v2.api.scan_preparations import preparations
+    scope = control_plane.get_scope_or_404(scope_id)
+    current = preparations.snapshot(scope_id, request_id)
+    if current and current["state"] in {"preparing", "submitting", "accepted"}:
+        return current
+    existing = _find_prepared_scan_job(scope, request_id, job_service)
+    return existing or current or {"request_id": request_id, "scope_id": scope_id, "state": "interrupted",
+        "message": "Scan preparation was interrupted or did not reach the server. No matching scan job was found; it has not been retried."}
+
+
+@router.post("/scopes/{scope_id}/scan-start/{request_id}/cancel")
+def cancel_scope_scan_preparation(scope_id: str, request_id: str,
+    control_plane: ControlPlaneService = Depends(get_control_plane_service)):
+    from dsx_connect_v2.api.scan_preparations import preparations
+    control_plane.get_scope_or_404(scope_id)
+    return preparations.cancel(scope_id, request_id)
+
+
 @router.post("/scopes/{scope_id}/scan", response_model=BatchJobRecord)
 async def scan_scope_selector(
     scope_id: str,
@@ -2225,78 +3182,108 @@ async def scan_scope_selector(
     control_plane: ControlPlaneService = Depends(get_control_plane_service),
     job_service: JobService = Depends(get_job_service),
 ) -> BatchJobRecord:
-    request = payload or UIScopeScanRequest()
-    scope = control_plane.get_scope_or_404(scope_id)
-    integration = control_plane.get_integration_or_404(scope.integration_id)
-    base_url, connector_name = _connector_asset_endpoint(
-        integration,
-        control_plane.list_connector_instances(integration_id=scope.integration_id),
-    )
-    listing_scope = scope.resource_selector
-    if request.issue_keys:
-        if integration.platform.lower() != "jira":
-            raise HTTPException(status_code=400, detail="Issue selection is only supported for Jira")
-        listing_scope = f"({listing_scope}) AND (key in ({','.join(request.issue_keys)}))"
-    listed_objects, listing_supported, listing_pages = _fetch_connector_object_listing(
-        base_url,
-        connector_name,
-        scope=listing_scope,
-        max_items=request.limit,
-    )
-    if request.issue_keys and (not listing_supported or not listed_objects):
-        raise HTTPException(status_code=400, detail="No eligible attachments on those issues within this protected scope and demo allowlist")
-    preview_items: list[str] = []
-    if not listed_objects and not listing_supported:
-        preview_items = _fetch_connector_preview(base_url, connector_name, limit=request.limit)
-    if listed_objects:
-        object_identities = [str(item.get("identity") or "").strip() for item in listed_objects]
-        object_identities = [item for item in object_identities if item]
-    elif preview_items:
-        object_identities = preview_items
-    elif listing_supported:
-        object_identities = []
-    else:
-        object_identities = [request.path or scope.resource_selector]
-    items = []
-    for index, object_identity in enumerate(object_identities):
-        payload_item = {
-            "readerStrategy": request.reader_strategy,
-            **request.payload,
-        }
-        if listed_objects:
-            listed = listed_objects[index]
-            payload_item["path"] = str(listed.get("location") or "").strip() or _scope_relative_object_path(
-                scope.resource_selector,
-                object_identity,
-            )
-            if listed.get("size_in_bytes") is not None:
-                payload_item["sizeInBytes"] = listed.get("size_in_bytes")
-            filename = listed.get("display_name") or (listed.get("metadata") or {}).get("filename")
-            if filename:
-                payload_item["metainfo"] = str(filename)
-                payload_item["attribution"] = {
-                    **(payload_item.get("attribution") or {}), "file_name": str(filename),
-                }
-        elif preview_items:
-            payload_item["path"] = _scope_relative_object_path(scope.resource_selector, object_identity)
-        else:
-            payload_item["path"] = object_identity
-        items.append({"object_identity": object_identity, "payload": payload_item})
-    enumeration_mode = "connector_object_listing" if listing_supported else "connector_preview" if preview_items else "selector_only"
-    return await job_service.submit_batch_job(
-        BatchJobSubmitRequest(
-            job_type="scan.batch",
-            integration_id=scope.integration_id,
-            scope_id=scope.scope_id,
-            payload={
-                "source": "ui_scope_scan",
-                "scopeSelector": scope.resource_selector,
-                "enumerationMode": enumeration_mode,
-                "itemCount": len(items),
-                "enumerationLimit": request.limit,
-                "enumerationPages": listing_pages if listing_supported else 0,
-                "enumerationComplete": (len(items) < request.limit) if listing_supported else None,
-            },
-            items=items,
+    return await submit_scope_scan(scope_id, payload or UIScopeScanRequest(), control_plane, job_service)
+
+
+async def submit_scope_scan(
+    scope_id: str,
+    request: UIScopeScanRequest,
+    control_plane: ControlPlaneService,
+    job_service: JobService,
+    *,
+    idempotency_key: str | None = None,
+    on_page=None,
+    should_stop=None,
+    before_submit=None,
+) -> BatchJobRecord:
+    with job_service.repo.scope_scan_guard(scope_id):
+        scope = control_plane.get_scope_or_404(scope_id)
+        if not scope.enabled:
+            raise HTTPException(409, "Scope protection is disabled")
+        integration = control_plane.get_integration_or_404(scope.integration_id)
+        instances = control_plane.list_connector_instances(integration_id=scope.integration_id)
+        base_url, connector_name = _connector_asset_endpoint(integration, instances)
+        selection_policy = _connector_selection_policy(scope, integration, instances)
+        listing_scope = scope.resource_selector
+        if request.issue_keys:
+            if integration.platform.lower() != "jira":
+                raise HTTPException(status_code=400, detail="Issue selection is only supported for Jira")
+            listing_scope = f"({listing_scope}) AND (key in ({','.join(request.issue_keys)}))"
+        accept, selection = _protection_listing_predicate(scope, integration)
+        listed_objects, listing_supported, listing_pages = await run_in_threadpool(_fetch_connector_object_listing,
+            base_url,
+            connector_name,
+            scope=listing_scope,
+            max_items=request.limit,
+            **({"on_page": on_page, "should_stop": should_stop} if on_page is not None else {}),
+            accept=accept,
+            **({"protection_policy": selection_policy} if selection_policy is not None else {}),
         )
-    )
+        if selection.has_rules and not listing_supported:
+            raise HTTPException(409, "Protection filters require connector object listing with relative file paths.")
+        if request.issue_keys and (not listing_supported or not listed_objects):
+            raise HTTPException(status_code=400, detail="No eligible attachments on those issues within this protected scope and demo allowlist")
+        preview_items: list[str] = []
+        if not listed_objects and not listing_supported:
+            preview_items = await run_in_threadpool(_fetch_connector_preview, base_url, connector_name, limit=request.limit)
+        if listed_objects:
+            object_identities = [str(item.get("identity") or "").strip() for item in listed_objects]
+            object_identities = [item for item in object_identities if item]
+        elif preview_items:
+            object_identities = preview_items
+        elif listing_supported:
+            object_identities = []
+        else:
+            object_identities = [request.path or scope.resource_selector]
+        items = []
+        for index, object_identity in enumerate(object_identities):
+            payload_item = {
+                "readerStrategy": request.reader_strategy,
+                **request.payload,
+            }
+            if listed_objects:
+                listed = listed_objects[index]
+                payload_item["path"] = str(listed.get("location") or "").strip() or _scope_relative_object_path(
+                    scope.resource_selector,
+                    object_identity,
+                )
+                metadata = listed.get("metadata") or {}
+                if metadata.get("issue_key") and metadata.get("filename"):
+                    payload_item["protectionPath"] = metadata["issue_key"] + "/" + metadata["filename"]
+                if listed.get("size_in_bytes") is not None:
+                    payload_item["sizeInBytes"] = listed.get("size_in_bytes")
+                filename = listed.get("display_name") or (listed.get("metadata") or {}).get("filename")
+                if filename:
+                    payload_item["metainfo"] = str(filename)
+                    payload_item["attribution"] = {
+                        **(payload_item.get("attribution") or {}), "file_name": str(filename),
+                    }
+            elif preview_items:
+                payload_item["path"] = _scope_relative_object_path(scope.resource_selector, object_identity)
+            else:
+                payload_item["path"] = object_identity
+            items.append({"object_identity": object_identity, "payload": payload_item})
+        enumeration_mode = "connector_object_listing" if listing_supported else "connector_preview" if preview_items else "selector_only"
+        if before_submit:
+            before_submit()
+        return await job_service.submit_batch_job(
+            BatchJobSubmitRequest(
+                job_type="scan.batch",
+                integration_id=scope.integration_id,
+                scope_id=scope.scope_id,
+                idempotency_key=idempotency_key,
+                payload={
+                    "source": "scheduled_scope_scan" if idempotency_key else "ui_scope_scan",
+                    **({"deferPublish": True} if request.payload.get("deferPublish") is True else {}),
+                    "scopeSelector": scope.resource_selector,
+                    "startRequestId": request.client_request_id,
+                    "enumerationMode": enumeration_mode,
+                    "filterExecution": "connector" if selection_policy is not None else "control_plane",
+                    "itemCount": len(items),
+                    "enumerationLimit": request.limit,
+                    "enumerationPages": listing_pages if listing_supported else 0,
+                    "enumerationComplete": (len(items) < request.limit) if listing_supported else None,
+                },
+                items=items,
+            )
+        )

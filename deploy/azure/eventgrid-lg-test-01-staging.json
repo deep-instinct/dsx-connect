@@ -1,0 +1,33 @@
+{
+  "properties": {
+    "destination": {
+      "endpointType": "StorageQueue",
+      "properties": {
+        "resourceId": "/subscriptions/74f35018-52da-4cae-abfa-473ed0a5b14d/resourceGroups/DeepInstinct-vnet-eus/providers/Microsoft.Storage/storageAccounts/dsxconnectsa",
+        "queueName": "dsx-connect-blob-events",
+        "queueMessageTimeToLiveInSeconds": 604800
+      }
+    },
+    "filter": {
+      "subjectBeginsWith": "/blobServices/default/containers/lg-test-01/blobs/staging/",
+      "isSubjectCaseSensitive": true,
+      "includedEventTypes": [
+        "Microsoft.Storage.BlobCreated"
+      ],
+      "advancedFilters": [
+        {
+          "operatorType": "StringNotBeginsWith",
+          "key": "subject",
+          "values": [
+            "/blobServices/default/containers/lg-test-01/blobs/staging/di-quarantine/"
+          ]
+        }
+      ]
+    },
+    "eventDeliverySchema": "EventGridSchema",
+    "retryPolicy": {
+      "maxDeliveryAttempts": 30,
+      "eventTimeToLiveInMinutes": 1440
+    }
+  }
+}

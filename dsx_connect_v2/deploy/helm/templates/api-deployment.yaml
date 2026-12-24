@@ -31,6 +31,10 @@ spec:
           securityContext:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          {{- with .Values.api.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           command: ["python", "-m", "uvicorn", "dsx_connect_v2.app:app"]
           args:
             - "--host"

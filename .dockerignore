@@ -46,3 +46,6 @@ connectors/google_cloud_storage/*-sa.json
 **/*.egg-info
 **/build
 .venv*
+
+# Private local planning material
+/internal/

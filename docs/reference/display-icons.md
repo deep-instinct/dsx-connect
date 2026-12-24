@@ -1,5 +1,15 @@
 # Customizing Connector Display Icons
 
+## DSX-Connect v2
+
+The Assets > Connectors list and protected asset views display icons beside connector names. Built-in icons are selected from the integration platform, with a generic fallback for unknown platforms.
+
+To override an icon, set `display_icon` in the integration's `config` through the control-plane integration API. It accepts an image data URI or raw SVG, up to 8 KB. SVG is rendered as an image rather than inserted into the page. External image URLs are not supported.
+
+The v1 `DSXCONNECTOR_DISPLAY_ICON` environment setting is not automatically propagated into the v2 integration config.
+
+## DSX-Connect v1
+
 Several connectors support a `DSXCONNECTOR_DISPLAY_ICON` setting that lets you surface a custom icon on the dsx-connect UI card. The value must be a data URI containing an SVG that passes the frontend sanitizer (`<svg>` only — no scripts or external references).
 
 ## 1. Prepare your SVG
@@ -38,3 +48,9 @@ DSXCONNECTOR_DISPLAY_ICON="data:image/svg+xml;utf8,%3Csvg%20...%3E"
 ```
 
 Restart the connector and the UI card will render the custom icon, provided the SVG passes dsx-connect’s sanitizer.
+
+## DSX-Connect product branding
+
+The product mark uses the approved opposing arrows with parallel northeast-to-southwest tail cuts and a horizontal gap. Lime (`#deff5b`) arrows on a dark (`#121c2b`) rounded tile are used for the console and desktop app. Documentation uses white arrows on a transparent background for both the blue page header and browser-tab icon. Transparent lime, white, black, and blue SVG variants support other backgrounds. Repository/provider icons remain independent.
+
+Regenerate assets with `python scripts/build_dsx_connect_icons.py` after installing librsvg (`rsvg-convert`). The source is `docs/assets/icons/dsx-connect-v1-slanted-arrows.svg`. The script generates web SVG/PNG sizes (16–1024), favicon ICO, Apple touch/PWA sizes, and desktop ICO/ICNS bundles. It also refreshes legacy UI asset paths; replacing files does not deploy existing installations or rebuild desktop packages.

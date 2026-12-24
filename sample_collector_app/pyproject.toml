@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sample-collector-app"
+version = "0.8.20"
+description = "Build, scan, and label sample sets from local files and malware repositories"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "aiofiles==24.1.0", "aiohttp==3.11.9", "colorlog==6.8.2",
+    "fastapi==0.116.1", "pandas==2.2.3", "pydantic==2.11.2",
+    "pydantic-settings==2.8.1", "python-dateutil==2.9.0.post0",
+    "python-multipart==0.0.19", "pyzipper==0.3.6", "starlette==0.41.3",
+    "tinydb==4.8.2", "httpx==0.28.1", "uvicorn==0.46.0", "dsxa-sdk-py>=0.2.7,<0.3",
+]
+
+[project.optional-dependencies]
+desktop = ["pywebview>=6.2,<7", "pyinstaller>=6.11,<7", "Pillow==11.3.0"]
+dev = ["pytest>=8", "build>=1"]
+
+[project.scripts]
+sample-collector = "sample_collector_app.desktop:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sample_collector_app*"]
+
+[tool.setuptools.package-data]
+sample_collector_app = ["se_tools_config.default.json", "webapps/static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,22 @@
+{
+  "repositories": {
+    "malwarebazaar": null,
+    "dcloud": {
+      "api_url": "",
+      "device_id": ""
+    },
+    "virustotal": {
+      "api_key": ""
+    }
+  },
+  "aws_bucket_worker": {
+    "concurrent_processing_max": 10,
+    "s3_endpoint_verify": "false",
+    "s3_endpoint_url": ""
+  },
+  "dpa_scan_worker": {
+    "scan_concurrent_connections": 10,
+    "scan_binary_url": "",
+    "save_scanned_files_folder": "scanned_files"
+  }
+}

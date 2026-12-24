@@ -11,15 +11,12 @@ env:
 
   # DSX-Connect 2 registration.
   # For DSX-Connect 1.x/core deployments, set REGISTER_WITH_CORE=true and
-  # REGISTER_WITH_NG_CONTROL_PLANE=false.
+  # REGISTER_WITH_CONTROL_PLANE=false.
   DSXCONNECTOR_REGISTER_WITH_CORE: "false"
   DSXCONNECTOR_REGISTER_WITH_CONTROL_PLANE: "true"
 
-  # For in-cluster DSX-Connect 2 installs, keep both URLs pointed at the API service.
-  # DSXCONNECTOR_DSX_CONNECT_URL is kept for connector compatibility and 1.x/core use.
-  # DSXCONNECTOR_DSX_CONNECT_V2_URL is used for DSX-Connect 2 registration and heartbeats.
+  # DSXCONNECTOR_DSX_CONNECT_URL is the API base URL for registration, heartbeats, and scan submission.
   DSXCONNECTOR_DSX_CONNECT_URL: "http://dsx-connect-api:8091"
-  DSXCONNECTOR_DSX_CONNECT_V2_URL: "http://dsx-connect-api:8091"
 
   # Stable identity for this running connector instance.
   # Changing this value creates a new connector identity in DSX-Connect 2.

@@ -6,7 +6,6 @@ import os
 import re
 from typing import Any
 
-import boto3
 from botocore.config import Config
 from botocore.exceptions import (
     ClientError,
@@ -17,6 +16,8 @@ from botocore.exceptions import (
     ReadTimeoutError,
 )
 
+from shared.auth.aws import AWSSDKAuthenticator
+from shared.auth.contracts import SdkClientAuthenticator
 from shared import file_ops
 from shared.file_ops import relpath_matches_filter, compute_prefix_hints
 from shared.dsx_logging import dsx_logging
@@ -74,14 +75,13 @@ def _is_retryable_s3_error(exc: BaseException) -> bool:
 
 class AWSS3Client:
     def __init__(self, concurrent_processing_max: int = 10, s3_endpoint_url: str = None,
-                 s3_endpoint_verify: bool = True):
+                 s3_endpoint_verify: bool = True, *, sdk_auth: SdkClientAuthenticator | None = None):
         self._chunk_size = CHUNK_SIZE
         self.s3_endpoint_url = s3_endpoint_url if s3_endpoint_url and s3_endpoint_url.strip() else None
         self.s3_endpoint_verify = s3_endpoint_verify
         self.config = Config(max_pool_connections=concurrent_processing_max)
 
-        self.s3_client = boto3.client(
-            's3',
+        self.s3_client = (sdk_auth or AWSSDKAuthenticator()).create_client(
             endpoint_url=self.s3_endpoint_url,
             verify=self.s3_endpoint_verify,
             config=self.config

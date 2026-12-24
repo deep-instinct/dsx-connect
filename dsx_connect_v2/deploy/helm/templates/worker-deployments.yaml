@@ -1,5 +1,5 @@
 {{- range $workerName, $worker := .Values.workers }}
-{{- if $worker.enabled }}
+{{- if and (ne $workerName "discovery") (or $worker.enabled (and (eq $workerName "management") $.Values.workers.discovery.enabled)) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -26,12 +26,19 @@ spec:
         - name: {{ . | quote }}
         {{- end }}
       {{- end }}
+      {{- if eq $workerName "management" }}
+      terminationGracePeriodSeconds: 90
+      {{- end }}
       containers:
         - name: {{ $workerName | kebabcase }}
           image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           {{- with $.Values.containerSecurityContext }}
           securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $worker.resources }}
+          resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           command:

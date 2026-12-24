@@ -1,7 +1,8 @@
 from typing import Optional
-from pydantic import HttpUrl, Field
+from pydantic import HttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings
 from shared.models.connector_models import ItemActionEnum
+from shared.auth.config import HttpAuthSettings
 
 
 class BaseConnectorConfig(BaseSettings):
@@ -19,6 +20,28 @@ class BaseConnectorConfig(BaseSettings):
 
     You can also read in an optional .env file, which will be ignored if not available
     """
+    control_plane_auth: HttpAuthSettings | None = Field(
+        default=None, description="Optional outbound DSX authentication; defaults to legacy enrollment token.",
+    )
+    protection_restriction: str = Field(default="", description="Additional rsync-style protection restriction, relative to each protected scope; advertised to core.")
+
+    @field_validator("protection_restriction")
+    @classmethod
+    def validate_protection_restriction(cls, value):
+        from shared.connector_filters import ConnectorFilter
+        ConnectorFilter(value)
+        return value
+
+    discovery_filter: str = Field(default="", description="Ordered rsync-style deployment discovery rules, one +/- rule per line.")
+
+    @field_validator("discovery_filter")
+    @classmethod
+    def validate_discovery_filter(cls, value):
+        from shared.discovery.filters import DiscoveryFilter
+        DiscoveryFilter(value)
+        return value
+
+    inventory_cursor_secret: SecretStr | None = Field(default=None, repr=False)
     name: str = 'dsx-connector'
     connector_url: HttpUrl = Field(
         default="http://0.0.0.0:8588",
@@ -35,10 +58,6 @@ class BaseConnectorConfig(BaseSettings):
     register_with_control_plane: bool = Field(
         default=False,
         description="Whether this connector should self-register with the DSX-Connect 2 control plane.",
-    )
-    dsx_connect_v2_url: Optional[HttpUrl] = Field(
-        default=None,
-        description="Optional DSX-Connect 2 base URL. Defaults to dsx_connect_url when control plane registration is enabled.",
     )
     integration_id: str = Field(
         default="",
@@ -88,4 +107,5 @@ class BaseConnectorConfig(BaseSettings):
         env_prefix = "DSXCONNECTOR_"
         env_file = ".env"
         env_file_encoding = "utf-8"
+        env_nested_delimiter = "__"
         extra = "forbid"

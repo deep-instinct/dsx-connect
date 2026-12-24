@@ -1,0 +1,167 @@
+# GKE gs-cluster / dsx-connect-bench. Preserve existing credentials when applying.
+image:
+  repository: gcr.io/se-project-388112/dsx-connect
+  tag: lab-20261217-scope-narrow1
+env:
+  DSX_CONNECT_V2_POSTGRES__AUTO_APPLY_SCHEMA: 'true'
+  DSX_CONNECT_V2_READERS__DEFAULT_STRATEGY: proxy
+  DSX_CONNECT_V2_SCANNER__BASE_URL: http://dsxa-scanner:5000
+  DSX_CONNECT_V2_SCANNER__MODE: dsxa
+  DSX_CONNECT_V2__CONTROL_PLANE_BACKEND: postgres
+  DSX_CONNECT_V2__ENVIRONMENT: gke-bench
+  DSX_CONNECT_V2__JOB_BUS_BACKEND: rabbitmq
+api:
+  replicaCount: 1
+  workers: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+      ephemeral-storage: 2Gi
+postgresql:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 8Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+      ephemeral-storage: 2Gi
+  dataDir: /var/lib/postgresql/data/pgdata
+rabbitmq:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 8Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+      ephemeral-storage: 2Gi
+workers:
+  management:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+  scheduler:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+  relay:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+  scan:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: '1'
+        memory: 1Gi
+        ephemeral-storage: 2Gi
+    args:
+    - --prefetch-count
+    - '1'
+    - --scan-batch-concurrency
+    - '1'
+  policy:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+    args:
+    - --prefetch-count
+    - '1'
+  remediation:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+    args:
+    - --prefetch-count
+    - '1'
+  resultSink:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+    args:
+    - --prefetch-count
+    - '1'
+  dianna:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 2Gi
+    args:
+    - --prefetch-count
+    - '1'

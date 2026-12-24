@@ -47,7 +47,7 @@ jobs:
       push_latest: ${{ steps.version.outputs.push_latest }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve release inputs
         id: version
@@ -114,7 +114,7 @@ jobs:
       DSX_CONNECT_V2_TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/dsx_connect_test
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v5

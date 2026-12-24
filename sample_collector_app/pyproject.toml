@@ -9,7 +9,7 @@ description = "Build, scan, and label sample sets from local files and malware r
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    "aiofiles==24.1.0", "aiohttp==3.11.9", "colorlog==6.8.2",
+    "aiofiles==25.1.0", "aiohttp==3.11.9", "colorlog==6.8.2",
     "fastapi==0.116.1", "pandas==2.2.3", "pydantic==2.11.2",
     "pydantic-settings==2.8.1", "python-dateutil==2.9.0.post0",
     "python-multipart==0.0.19", "pyzipper==0.3.6", "starlette==0.41.3",

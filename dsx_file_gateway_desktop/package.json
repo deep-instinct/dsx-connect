@@ -17,7 +17,7 @@
     "build:linux": "electron-builder --linux AppImage deb --publish never"
   },
   "devDependencies": {
-    "electron": "^41.0.4",
+    "electron": "^45.8.2",
     "electron-builder": "^26.8.1"
   },
   "build": {

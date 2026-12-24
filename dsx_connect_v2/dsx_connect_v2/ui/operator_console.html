@@ -7906,7 +7906,6 @@
     const dashboardDays = consoleParams.get("dashboard_days");
     if (["1", "7", "30"].includes(dashboardDays)) document.getElementById("dashboard-days").value = dashboardDays;
     initNav();
-    selectTab("dashboard");
     loadPolicyCatalog();
     loadDefaultProfiles();
     renderPolicyBaseOptions();

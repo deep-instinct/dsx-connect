@@ -101,7 +101,7 @@ jobs:
 
       - name: Publish GitHub release
         if: github.event_name == 'push' || inputs.publish_release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             dsxa_sdk_py/dist/*

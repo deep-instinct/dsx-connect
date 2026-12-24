@@ -28,7 +28,7 @@ jobs:
       artifact_suffix: ${{ steps.version.outputs.artifact_suffix }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate Desktop version files
         id: version
@@ -81,7 +81,7 @@ jobs:
         working-directory: dsxa_desktop
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -162,7 +162,7 @@ jobs:
         working-directory: dsxa_desktop
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -215,7 +215,7 @@ jobs:
         working-directory: dsxa_desktop
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux system dependencies
         run: |
@@ -282,7 +282,7 @@ jobs:
         working-directory: dsxa_desktop
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

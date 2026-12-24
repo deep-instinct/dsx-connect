@@ -9,7 +9,7 @@ pydantic-core==2.23.4
 #pydantic==2.23.4
 pydantic_settings==2.10.1
 pyzipper==0.3.6
-redis>=6.1.0
+redis>=8.2.1
 requests==2.32.4
 typer==0.12.5
 starlette==0.41.2

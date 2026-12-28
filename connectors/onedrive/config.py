@@ -161,6 +161,7 @@ class OneDriveConnectorConfig(BaseConnectorConfig):
         env_file = ".env"
         env_file_encoding = "utf-8"
         extra = "forbid"
+        populate_by_name = True
 
 class ConfigManager:
     _config: OneDriveConnectorConfig | None = None

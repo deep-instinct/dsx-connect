@@ -128,6 +128,12 @@ helm_args=(
   --set "image.pullPolicy=$pull_policy"
 )
 
+# Optional kube context for the helm invocation (e.g. GKE). Callers that manage
+# their own kubectl context selection (gke-smoke.sh --context) set this.
+if [[ -n "${KUBE_CONTEXT:-}" ]]; then
+  helm_args+=(--kube-context "$KUBE_CONTEXT")
+fi
+
 if [[ -n "$values_file" ]]; then
   helm_args+=(-f "$values_file")
 fi

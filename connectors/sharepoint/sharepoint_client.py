@@ -193,9 +193,9 @@ class SharePointClient(MSGraphClientBase):
         }
         if path and path != "/":
             encoded = unquote(path.strip("/"))
-            url = self.graph_url(f"{self._drive_resource}/root:/{encoded}:/children?$select=id,name,folder,parentReference&$top=200")
+            url = self.graph_url(f"{self._drive_resource}/root:/{encoded}:/children?$select=id,name,folder,parentReference&$top={page_size}")
         else:
-            url = self.graph_url(f"{self._drive_resource}/root/children?$select=id,name,folder,parentReference&$top=200")
+            url = self.graph_url(f"{self._drive_resource}/root/children?$select=id,name,folder,parentReference&$top={page_size}")
         items: List[Dict[str, Any]] = []
         while url:
             resp = await client.get(url, headers=headers)
@@ -411,7 +411,10 @@ class SharePointClient(MSGraphClientBase):
 
     # ---------------------- REST (SharePoint Online) helpers ----------------------
     def _spo_url(self, site_path: str, suffix: str) -> str:
-        return f"https://{self._cfg.sp_hostname}/sites/{site_path.strip('/')}/{suffix.lstrip('/')}"
+        sp = (site_path or "").strip("/")
+        if not sp.lower().startswith(("sites/", "teams/")):
+            sp = f"sites/{sp}"
+        return f"https://{self._cfg.sp_hostname}/{sp}/{suffix.lstrip('/')}"
 
     async def _get_request_digest(self, site_path: str) -> str:
         import time

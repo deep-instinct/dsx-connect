@@ -15,7 +15,7 @@ from connectors.sharepoint.config import ConfigManager
 from connectors.sharepoint.version import CONNECTOR_VERSION
 from connectors.sharepoint.sharepoint_client import SharePointClient
 from shared.graph.subscriptions import GraphDriveSubscriptionManager
-from shared.graph.drive import process_drive_delta_items
+from shared.graph.drive import build_drive_item_path, process_drive_delta_items
 from shared.file_ops import relpath_matches_filter
 from connectors.framework.auth_hmac import build_outbound_auth_header
 from shared.log_sanitizer import config_for_log
@@ -144,7 +144,7 @@ async def _derive_item_path(data: dict[str, Any], item_id: str) -> Optional[str]
     """Best-effort resolve a drive-relative path from a Graph notification payload."""
     parent = data.get("parentReference") if isinstance(data, dict) else None
     name = data.get("name") if isinstance(data, dict) else None
-    path = SharePointClient.extract_path_from_parent_reference(parent or {}, name)
+    path = build_drive_item_path(parent or {}, name or "")
     if path:
         return path
     web_url = data.get("webUrl") or data.get("weburl")
@@ -285,6 +285,8 @@ def _schedule_delta_sync(reason: str, exclude_ids: Optional[Set[str]] = None) ->
         try:
             result = t.result()
             dsx_logging.debug(f"Background delta sync ({reason}) completed enqueued={result}")
+        except asyncio.CancelledError:
+            pass
         except Exception as exc:
             dsx_logging.warning(f"Background delta sync ({reason}) failed: {exc}")
 

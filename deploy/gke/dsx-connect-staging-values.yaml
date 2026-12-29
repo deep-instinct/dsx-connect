@@ -1,0 +1,134 @@
+# GKE gs-cluster / dsx-connect-staging — ACCEPTANCE environment.
+#
+# Pinned to the latest RELEASED dsx-connect core image (Docker Hub), not lab
+# builds. Purpose: stable target for RC connector testing and QA acceptance.
+# Deploy record (image tag, chart version, date) lives in
+# deploy/gke/environments/dsx-connect-staging.lock.yaml — update it on every deploy.
+#
+# Differences vs perf: released image, shared demo DSXA (no dedicated scanner),
+# no NFS upload cache (no claim in this namespace), minimal replica counts.
+image:
+  repository: dsxconnect/dsx-connect
+  tag: 2.0.45
+gateway:
+  uploadCache:
+    # No dsx-nfs-lab-style RWX claim exists in this namespace yet; uploads are
+    # not cached. Revisit if staging needs upload-heavy workloads.
+    enabled: false
+env:
+  DSX_CONNECT_V2_POSTGRES__AUTO_APPLY_SCHEMA: 'true'
+  DSX_CONNECT_V2_POSTGRES__URL: postgresql://dsx:dsx@dsx-connect-postgres:5432/dsx_connect_2
+  DSX_CONNECT_V2_RABBITMQ__URL: amqp://dsx:dsx@dsx-connect-rabbitmq:5672/%2F
+  DSX_CONNECT_V2_READERS__DEFAULT_STRATEGY: proxy
+  # Shared DSXA in dsx-connect-demo — staging is not a throughput environment.
+  DSX_CONNECT_V2_SCANNER__BASE_URL: http://dsxa-scanner.dsx-connect-demo.svc.cluster.local:5000
+  DSX_CONNECT_V2_SCANNER__MODE: dsxa
+  DSX_CONNECT_V2__CONTROL_PLANE_BACKEND: postgres
+  DSX_CONNECT_V2__ENVIRONMENT: gke-staging
+  DSX_CONNECT_V2__JOB_BUS_BACKEND: rabbitmq
+api:
+  replicaCount: 1
+  workers: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+      ephemeral-storage: 2Gi
+postgresql:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 8Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+      ephemeral-storage: 2Gi
+  dataDir: /var/lib/postgresql/data/pgdata
+rabbitmq:
+  enabled: true
+  persistence:
+    enabled: true
+    size: 8Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: '1'
+      memory: 1Gi
+      ephemeral-storage: 2Gi
+workers:
+  management:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+  scheduler:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+  relay:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+  scan:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: '1', memory: 1Gi, ephemeral-storage: 2Gi}
+    args:
+    - --prefetch-count
+    - '1'
+    - --scan-batch-window-size
+    - '1'
+    - --scan-batch-window-wait-seconds
+    - '0.05'
+    - --scan-batch-concurrency
+    - '1'
+  policy:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+    args: [--prefetch-count, '1']
+  remediation:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+    args: [--prefetch-count, '1']
+  resultSink:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+    args: [--prefetch-count, '1']
+  dianna:
+    enabled: true
+    replicaCount: 1
+    resources:
+      requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 1Gi}
+      limits: {cpu: 500m, memory: 512Mi, ephemeral-storage: 2Gi}
+    args: [--prefetch-count, '1']
+insights:
+  # Optional diagnostics service; disabled to keep staging minimal.
+  enabled: false

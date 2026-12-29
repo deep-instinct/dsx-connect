@@ -1,0 +1,58 @@
+# GCS connector for dsx-connect-staging — RELEASED image 2.0.12 (Docker Hub).
+# Pair with deploy/gke/dsx-connect-staging-values.yaml (core 2.0.45).
+#
+# IMPORTANT: 2.0.12 predates commit c4d06c7 ("Drop NG prefix from connector
+# control-plane settings"), so it uses the OLD DSXCONNECTOR_NG_* /
+# REGISTER_WITH_NG_CONTROL_PLANE env names — NOT the names in
+# gcs-bench-values.yaml (which targets post-rename lab images).
+# Auth: GKE workload identity -> dsx-gcs-connector@se-project-388112.iam.gserviceaccount.com
+# (requires IAM binding for serviceAccount:se-project-388112.svc.id.goog[dsx-connect-staging/gcs-connector])
+dataVolume:
+  enabled: true
+  mountPath: /app/data
+  persistence:
+    enabled: true
+    size: 1Gi
+env:
+  DSXCONNECTOR_APP_ENV: prod
+  DSXCONNECTOR_ASSET: ''
+  DSXCONNECTOR_DATA_DIR: /app/data
+  # Same-namespace core API (staging has its own dsx-connect-api service).
+  DSXCONNECTOR_DSX_CONNECT_URL: http://dsx-connect-api:8091
+  DSXCONNECTOR_DSX_CONNECT_V2_URL: http://dsx-connect-api:8091
+  DSXCONNECTOR_FILTER: ''
+  DSXCONNECTOR_GCS_ASSET_INVENTORY_SCOPE: projects/se-project-388112
+  DSXCONNECTOR_INSTANCE_ID: gcs-staging-1
+  DSXCONNECTOR_ITEM_ACTION: nothing
+  DSXCONNECTOR_ITEM_ACTION_MOVE_METAINFO: dsxconnect-quarantine
+  DSXCONNECTOR_MONITOR: 'false'
+  DSXCONNECTOR_REGISTER_WITH_CORE: 'false'
+  DSXCONNECTOR_REGISTER_WITH_NG_CONTROL_PLANE: 'true'
+  # Released-image (pre-rename) platform metadata keys:
+  DSXCONNECTOR_NG_PLATFORM: gcs
+  DSXCONNECTOR_NG_PLATFORM_KEY: projects/se-project-388112
+  GCS_PUBSUB_PROJECT_ID: ''
+  GCS_PUBSUB_SUBSCRIPTION: ''
+  LOG_LEVEL: info
+gcp:
+  credentialsSecretName: ''
+replicaCount: 1
+serviceAccount:
+  annotations:
+    iam.gke.io/gcp-service-account: dsx-gcs-connector@se-project-388112.iam.gserviceaccount.com
+  automountServiceAccountToken: true
+  create: true
+  name: gcs-connector
+workers: 1
+image:
+  repository: dsxconnect/google-cloud-storage-connector
+  tag: 2.0.12
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+    ephemeral-storage: 1Gi
+  limits:
+    cpu: '1'
+    memory: 1Gi
+    ephemeral-storage: 2Gi

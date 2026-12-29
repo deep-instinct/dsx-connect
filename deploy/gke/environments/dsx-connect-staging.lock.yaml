@@ -1,0 +1,45 @@
+# Deploy record for dsx-connect-staging (GKE gs-cluster, se-project-388112).
+#
+# This file is the source of truth for "what exactly is running in staging".
+# Update it on EVERY deploy. To reproduce this environment:
+#   1. helm upgrade --install dsx-connect dsx_connect_v2/deploy/helm \
+#        -n dsx-connect-staging -f deploy/gke/dsx-connect-staging-values.yaml
+#   2. helm upgrade --install gcs connectors/google_cloud_storage/deploy/helm \
+#        -n dsx-connect-staging -f deploy/gke/gcs-staging-values.yaml
+#   3. bash scripts/connectors/gke-smoke.sh google_cloud_storage --skip-deploy \
+#        --release gcs --namespace dsx-connect-staging --platform gcs \
+#        --route-base google-cloud-storage-connector
+#
+# Environment purpose: ACCEPTANCE — released core x released connectors.
+# See deploy/gke/dsx-connect-staging-values.yaml for config rationale.
+
+environment: dsx-connect-staging
+cluster: gs-cluster (gke_se-project-388112_us-east4_gs-cluster)
+namespace: dsx-connect-staging
+last_deployed: "2026-12-29"
+deployed_by: devin (local helm via scripts/dsx-connect-v2/deploy-k3s.sh)
+
+releases:
+  dsx-connect:
+    chart: dsx-connect-chart
+    chart_version: 2.0.45
+    image: dsxconnect/dsx-connect:2.0.45
+    image_source: dockerhub release (scripts/dsx-connect-v2/release.sh)
+    values: deploy/gke/dsx-connect-staging-values.yaml
+    helm_revision: 1
+  gcs:
+    chart: google-cloud-storage-connector-chart
+    chart_version: 2.0.12
+    image: dsxconnect/google-cloud-storage-connector:2.0.12
+    image_source: dockerhub release
+    values: deploy/gke/gcs-staging-values.yaml
+    helm_revision: 2
+    notes: >-
+      Uses pre-rename env names (DSXCONNECTOR_NG_*, REGISTER_WITH_NG_CONTROL_PLANE)
+      because 2.0.12 predates commit c4d06c7. Workload identity binding required:
+      roles/iam.workloadIdentityUser on dsx-gcs-connector@se-project-388112.iam.gserviceaccount.com
+      for serviceAccount:se-project-388112.svc.id.goog[dsx-connect-staging/gcs-connector].
+
+verification:
+  core_health: "GET /api/v1/health -> 200 {status: ok, environment: gke-staging}"
+  connector_smoke: "gke-smoke.sh PASS 2026-12-29 (healthz/readyz/repo_check + registration gcs-staging-1 healthy)"

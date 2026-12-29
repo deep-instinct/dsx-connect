@@ -14,6 +14,8 @@ Deploys DSX-Connect v2 to the current Kubernetes context using Helm.
 Examples:
   scripts/dsx-connect-v2/deploy-k3s.sh --tag dev --release dsx-connect --namespace dsx-connect
   scripts/dsx-connect-v2/deploy-k3s.sh --tag 2.0.0 --values dsx_connect_v2/deploy/helm/values-local.yaml --no-wait
+  scripts/dsx-connect-v2/deploy-k3s.sh --tag 2.0.45 --registry dsxconnect --namespace dsx-connect-staging \
+    --values deploy/gke/dsx-connect-staging-values.yaml --context gke_..._gs-cluster
 EOF
 }
 
@@ -33,6 +35,7 @@ namespace="dsx-connect"
 values_file=""
 wait="true"
 timeout="3m"
+context=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -54,6 +57,11 @@ while [[ $# -gt 0 ]]; do
     --namespace|-n)
       require_value "$1" "${2:-}"
       namespace="${2:-}"
+      shift 2
+      ;;
+    --context)
+      require_value "$1" "${2:-}"
+      context="${2:-}"
       shift 2
       ;;
     --values|-f)
@@ -103,6 +111,13 @@ helm_args=(
   upgrade --install "$release" "$chart_dir"
   --namespace "$namespace"
   --create-namespace
+)
+
+if [[ -n "$context" ]]; then
+  helm_args+=(--kube-context "$context")
+fi
+
+helm_args+=(
   --set "image.repository=$registry/$image_name"
   --set "image.tag=$tag"
 )
@@ -125,7 +140,9 @@ if [[ "$wait" == "true" ]]; then
   else
     api_deployment="$release-$chart_name-api"
   fi
-  kubectl rollout status deployment "$api_deployment" \
+  kubectl_args=()
+  [[ -n "$context" ]] && kubectl_args+=(--context "$context")
+  kubectl "${kubectl_args[@]}" rollout status deployment "$api_deployment" \
     --namespace "$namespace" \
     --timeout "$timeout"
 fi

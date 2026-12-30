@@ -156,6 +156,25 @@ class OneDriveConnectorConfig(BaseConnectorConfig):
         ),
     )
 
+    monitor: bool = Field(
+        default=False,
+        description="Enable delta-based change monitoring (polls the Graph drive delta feed; no public webhook URL required). Single-replica only.",
+        validation_alias=AliasChoices(
+            "DSXCONNECTOR_MONITOR",
+            "MONITOR",
+        ),
+    )
+    monitor_interval_seconds: int = Field(
+        default=30,
+        ge=5,
+        le=3600,
+        description="Seconds between delta polls when monitor is enabled",
+        validation_alias=AliasChoices(
+            "DSXCONNECTOR_MONITOR_INTERVAL_SECONDS",
+            "MONITOR_INTERVAL_SECONDS",
+        ),
+    )
+
     class Config:
         env_prefix = "DSXCONNECTOR_"
         env_file = ".env"

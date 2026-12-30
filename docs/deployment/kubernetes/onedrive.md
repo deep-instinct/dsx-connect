@@ -29,8 +29,9 @@ Ensure dsx-connect is reachable (same cluster or routable ingress). If you plan 
 - `env.DSXCONNECTOR_ONEDRIVE_USER_ID`: the user/drive to scan.
 - `env.DSXCONNECTOR_ASSET`: drive-relative path (e.g., `/Documents/dsx-connect`).
 - `env.DSXCONNECTOR_FILTER`: optional rsync-style include/exclude list (see [Filter reference](../../reference/filters.md)).
-- `env.DSXCONNECTOR_ONEDRIVE_WEBHOOK_ENABLED`, `env.DSXCONNECTOR_ONEDRIVE_WEBHOOK_URL`, `env.DSXCONNECTOR_ONEDRIVE_WEBHOOK_CLIENT_STATE`: set when using Graph webhooks.
-- `workers` / `replicaCount`: concurrency and HA knobs.
+- `env.DSXCONNECTOR_ONEDRIVE_WEBHOOK_ENABLED`, `env.DSXCONNECTOR_ONEDRIVE_WEBHOOK_URL`, `env.DSXCONNECTOR_ONEDRIVE_WEBHOOK_CLIENT_STATE`: legacy Graph webhook settings — see [Monitoring](#monitoring) below.
+- `env.DSXCONNECTOR_MONITOR` (`"true"`/`"false"`, default `false`) and `env.DSXCONNECTOR_MONITOR_INTERVAL_SECONDS` (default `30`, range `5`–`3600`): enable delta-poll monitoring — the supported change-detection path.
+- `workers` / `replicaCount`: concurrency and HA knobs. **Monitoring requires a single replica** — the delta checkpoint is shared connector state, so multiple replicas would race on the same cursor.
 
 ### dsx-connect endpoint
 
@@ -42,9 +43,17 @@ See [Using DSX-Connect Authentication](authentication.md).
 ### SSL/TLS (Optional)
 See [Deploying with SSL/TLS](tls.md).
 
-### Webhook ingress
+### Webhook ingress (legacy)
 
-Enable `ingressWebhook` to expose `/onedrive-connector/webhook/event` when using Graph webhooks. Restrict ingress to Microsoft Graph IPs or your ingress controller as needed.
+Enable `ingressWebhook` to expose `/onedrive-connector/webhook/event` only when using the legacy Graph webhook path. Restrict ingress to Microsoft Graph IPs or your ingress controller as needed.
+
+## Monitoring
+
+**Delta polling (`DSXCONNECTOR_MONITOR=true`) is the supported monitoring mechanism.** When enabled, the connector polls the Microsoft Graph drive delta feed every `DSXCONNECTOR_MONITOR_INTERVAL_SECONDS` (default 30s) and enqueues scans for changed items inside the configured asset/filter scope. The first poll establishes a baseline checkpoint without scanning historical items; the cursor is persisted in connector state (`DATA_DIR`) so restarts resume where they left off. If the delta token expires, the connector automatically re-baselines from scratch. Change delivery is at-least-once.
+
+**Single-replica assumption:** the delta cursor is shared connector state, so run the connector with `replicaCount: 1` (or ensure only one replica runs the monitor) when `MONITOR` is enabled.
+
+The `DSXCONNECTOR_ONEDRIVE_WEBHOOK_*` / `webhook_*` settings are **legacy**. Microsoft Graph change-notification subscriptions require a publicly reachable HTTPS `notificationUrl` plus periodic renewal, which is not viable for most deployments; they remain for serious-dev/advanced use only and may be removed in a future release.
 
 ## Deployment
 

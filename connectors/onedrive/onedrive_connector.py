@@ -28,11 +28,16 @@ connector = DSXConnector(config)
 client = OneDriveClient(config)
 _subs_mgr: Optional[GraphDriveSubscriptionManager] = None
 _subs_task: Optional[asyncio.Task] = None
+_monitor_task: Optional[asyncio.Task] = None
 _delta_lock: Optional[asyncio.Lock] = None
 _delta_cursor_cache: Optional[str] = None
 
 _STATE_NS = "od"
 _DELTA_STATE_KEY = "delta:root"
+
+# Graph error codes that indicate the stored delta cursor is no longer valid
+# and the feed must be re-baselined from scratch.
+_DELTA_EXPIRED_CODES = {"resyncRequired", "syncStateNotFound", "itemNotFound", "activityLimitReached"}
 
 
 def _asset_scope() -> tuple[str, str]:
@@ -165,31 +170,68 @@ def _ensure_delta_lock() -> asyncio.Lock:
     return _delta_lock
 
 
+def _is_delta_token_expired(exc: Exception) -> bool:
+    """Return True when Graph reports the stored delta cursor is no longer valid."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response is None:
+        return False
+    status = exc.response.status_code
+    if status == 410:
+        return True
+    if status not in (400, 404):
+        return False
+    try:
+        payload = exc.response.json()
+        code = str(((payload.get("error") or {}).get("code") or "")).strip()
+    except Exception:
+        code = ""
+    return code in _DELTA_EXPIRED_CODES
+
+
+async def _reset_delta_cursor_baseline() -> Optional[str]:
+    """(Re)establish a delta checkpoint from scratch WITHOUT enqueueing items.
+
+    Used for first-run baselining and delta-token expiry resyncs. Historical
+    items returned by the initial delta enumeration are discarded; only the
+    resulting deltaLink is persisted. Callers must hold _delta_lock.
+    """
+    try:
+        _, cursor = await client.delta_changes(None)
+    except Exception as exc:
+        dsx_logging.warning(f"OneDrive delta baseline refresh failed: {exc}")
+        return None
+    if cursor:
+        await _kv_put(_DELTA_STATE_KEY, cursor)
+        dsx_logging.info("OneDrive delta cursor re-baselined (historical items not enqueued).")
+    return cursor
+
+
 async def _initialize_delta_cursor() -> None:
     lock = _ensure_delta_lock()
     async with lock:
         if await _kv_get(_DELTA_STATE_KEY):
             return
-        try:
-            _, cursor = await client.delta_changes(None)
-            if cursor:
-                await _kv_put(_DELTA_STATE_KEY, cursor)
-                dsx_logging.debug("Initialized OneDrive delta cursor from baseline delta query.")
-        except Exception as exc:
-            dsx_logging.debug(f"Failed to initialize delta cursor: {exc}")
+        await _reset_delta_cursor_baseline()
 
 
-async def _run_delta_sync(reason: str = "webhook", exclude_ids: Optional[Set[str]] = None) -> int:
+async def _run_delta_sync(reason: str = "monitor", exclude_ids: Optional[Set[str]] = None) -> int:
     lock = _ensure_delta_lock()
     async with lock:
         cursor = await _kv_get(_DELTA_STATE_KEY)
+        if not cursor:
+            # No checkpoint yet: establish a baseline without enqueueing history.
+            await _reset_delta_cursor_baseline()
+            return 0
         try:
             items, new_cursor = await client.delta_changes(cursor)
         except Exception as exc:
-            dsx_logging.warning(f"OneDrive delta sync failed ({reason}): {exc}")
+            if _is_delta_token_expired(exc):
+                dsx_logging.warning(
+                    f"OneDrive delta cursor expired ({reason}); re-baselining from scratch."
+                )
+                await _reset_delta_cursor_baseline()
+            else:
+                dsx_logging.warning(f"OneDrive delta sync failed ({reason}): {exc}")
             return 0
-        if new_cursor:
-            await _kv_put(_DELTA_STATE_KEY, new_cursor)
         base_path, eff_filter = _asset_scope()
 
         async def _enqueue(item_id: str, metainfo: str, item: dict[str, Any]) -> None:
@@ -204,9 +246,31 @@ async def _run_delta_sync(reason: str = "webhook", exclude_ids: Optional[Set[str
             base_path=base_path,
             filter_text=eff_filter,
         )
+        # Persist the cursor only after changed items are processed so a
+        # crash/restart re-delivers them (at-least-once) instead of skipping.
+        if new_cursor:
+            await _kv_put(_DELTA_STATE_KEY, new_cursor)
         if items:
             dsx_logging.info(f"OneDrive delta sync ({reason}) items={len(items)} enqueued={enqueued}")
         return enqueued
+
+
+async def _delta_monitor_loop() -> None:
+    """Poll the drive delta feed on an interval and enqueue scans for changes.
+
+    NOTE: single-replica assumption. The delta checkpoint lives in connector
+    state shared by all replicas, so multiple replicas would race on the same
+    cursor. Deploy with replicaCount=1 (or leader election) when monitor=true.
+    """
+    interval = max(5, int(getattr(config, "monitor_interval_seconds", 30) or 30))
+    while True:
+        try:
+            await _run_delta_sync(reason="monitor")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            dsx_logging.warning(f"OneDrive delta monitor iteration failed: {exc}")
+        await asyncio.sleep(interval)
 
 
 @connector.startup
@@ -281,13 +345,34 @@ async def startup_event(base: ConnectorInstanceModel) -> ConnectorInstanceModel:
         except Exception as exc:
             dsx_logging.warning(f"Failed to initialize OneDrive webhook subscriptions: {exc}")
 
+    # Delta-poll monitoring is the supported change-detection path: it needs no
+    # public notificationUrl and no subscription renewal. The first delta call
+    # establishes a baseline checkpoint without enqueueing historical items;
+    # later polls enqueue scans only for in-scope changed items.
+    if getattr(config, "monitor", False):
+        try:
+            global _monitor_task
+            await _initialize_delta_cursor()
+            _monitor_task = asyncio.create_task(_delta_monitor_loop())
+            dsx_logging.info(
+                f"OneDrive delta monitor started (interval={config.monitor_interval_seconds}s, "
+                "single-replica assumption)."
+            )
+        except Exception as exc:
+            dsx_logging.warning(f"Failed to start OneDrive delta monitor: {exc}")
+
     return base
 
 
 @connector.shutdown
 async def shutdown_event():
     dsx_logging.info(f"Shutting down connector {connector.connector_id}")
-    global _subs_task
+    global _subs_task, _monitor_task
+    if _monitor_task is not None:
+        _monitor_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await _monitor_task
+        _monitor_task = None
     if _subs_task is not None:
         _subs_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
@@ -318,6 +403,8 @@ async def config_handler(base: ConnectorInstanceModel):
         "webhook_enabled": bool(config.webhook_enabled),
         "webhook_base_url": str(config.webhook_base_url or ""),
         "webhook_client_state": "**********" if (config.webhook_client_state and config.webhook_client_state.get_secret_value()) else "",
+        "monitor": bool(config.monitor),
+        "monitor_interval_seconds": int(getattr(config, "monitor_interval_seconds", 30) or 30),
     }
     payload.update({k: v for k, v in extra.items() if v is not None})
     return payload
@@ -394,6 +481,29 @@ async def config_update_handler(payload: dict):
             config.webhook_client_state = SecretStr(secret)
             changed = True
 
+    if "monitor" in payload:
+        raw = payload.get("monitor")
+        if isinstance(raw, bool):
+            config.monitor = raw
+            changed = True
+        elif isinstance(raw, str):
+            v = raw.strip().lower()
+            if v in ("true", "1", "yes", "on"):
+                config.monitor = True
+                changed = True
+            elif v in ("false", "0", "no", "off"):
+                config.monitor = False
+                changed = True
+
+    if isinstance(payload.get("monitor_interval_seconds"), (int, str)):
+        try:
+            interval = int(payload.get("monitor_interval_seconds"))
+            if 5 <= interval <= 3600:
+                config.monitor_interval_seconds = interval
+                changed = True
+        except (TypeError, ValueError):
+            pass
+
     if not changed:
         return {
             "error": "no_supported_fields",
@@ -409,6 +519,8 @@ async def config_update_handler(payload: dict):
                 "webhook_enabled",
                 "webhook_base_url",
                 "webhook_client_state",
+                "monitor",
+                "monitor_interval_seconds",
             ],
         }
 
@@ -438,6 +550,8 @@ async def config_update_handler(payload: dict):
             "DSXCONNECTOR_ONEDRIVE_USER_ID": str(config.user_id or ""),
             "DSXCONNECTOR_ONEDRIVE_WEBHOOK_ENABLED": "true" if bool(config.webhook_enabled) else "false",
             "DSXCONNECTOR_ONEDRIVE_WEBHOOK_URL": str(config.webhook_base_url or ""),
+            "DSXCONNECTOR_MONITOR": "true" if bool(config.monitor) else "false",
+            "DSXCONNECTOR_MONITOR_INTERVAL_SECONDS": str(int(getattr(config, "monitor_interval_seconds", 30) or 30)),
         }
         if isinstance(payload.get("client_secret"), str) and payload.get("client_secret"):
             persist_updates["DSXCONNECTOR_ONEDRIVE_CLIENT_SECRET"] = payload.get("client_secret")

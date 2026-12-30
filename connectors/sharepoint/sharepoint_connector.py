@@ -15,7 +15,7 @@ from connectors.sharepoint.config import ConfigManager
 from connectors.sharepoint.version import CONNECTOR_VERSION
 from connectors.sharepoint.sharepoint_client import SharePointClient
 from shared.graph.subscriptions import GraphDriveSubscriptionManager
-from shared.graph.drive import process_drive_delta_items
+from shared.graph.drive import build_drive_item_path, process_drive_delta_items
 from shared.file_ops import relpath_matches_filter
 from connectors.framework.auth_hmac import build_outbound_auth_header
 from shared.log_sanitizer import config_for_log
@@ -38,13 +38,31 @@ _STATE_NS = "sp"
 _DELTA_STATE_KEY = "delta:root"
 
 
+def _asset_drive_path() -> str:
+    """Return the configured asset as a drive-relative path (never a URL).
+
+    config.asset is commonly a full SharePoint URL (e.g.
+    https://tenant.sharepoint.com/sites/Site/Shared Documents/folder). Before
+    discovery runs, resolved_asset_base is None and callers must not feed that
+    URL into drive-relative Graph paths — parse it down to the drive path.
+    """
+    raw = (config.asset or "").strip("/")
+    if raw.lower().startswith(("http://", "https://")):
+        try:
+            _, _, _, rel = SharePointClient.parse_sharepoint_web_url(raw)
+            return (rel or "").strip("/")
+        except Exception:
+            return ""
+    return raw
+
+
 def _asset_scope() -> tuple[str, str]:
     """Return (base_path, filter) for the monitored SharePoint scope."""
     if config.resolved_asset_base is not None:
         base = config.resolved_asset_base.strip('/')
         eff_filter = ""
     else:
-        base = (config.asset or "").strip('/')
+        base = _asset_drive_path()
         eff_filter = (config.filter or "").strip('/')
     return base, eff_filter
 
@@ -53,7 +71,7 @@ def _drive_base_path() -> str:
     """Return the drive-relative base path we should enumerate under."""
     if config.resolved_asset_base is not None:
         return config.resolved_asset_base.strip('/')
-    return (config.asset or "").strip('/')
+    return _asset_drive_path()
 
 
 def _resolve_requested_item_action(scan_request: ScanRequestModel) -> tuple[ItemActionEnum, str | None, str | None]:
@@ -144,7 +162,7 @@ async def _derive_item_path(data: dict[str, Any], item_id: str) -> Optional[str]
     """Best-effort resolve a drive-relative path from a Graph notification payload."""
     parent = data.get("parentReference") if isinstance(data, dict) else None
     name = data.get("name") if isinstance(data, dict) else None
-    path = SharePointClient.extract_path_from_parent_reference(parent or {}, name)
+    path = build_drive_item_path(parent or {}, name or "")
     if path:
         return path
     web_url = data.get("webUrl") or data.get("weburl")
@@ -285,6 +303,8 @@ def _schedule_delta_sync(reason: str, exclude_ids: Optional[Set[str]] = None) ->
         try:
             result = t.result()
             dsx_logging.debug(f"Background delta sync ({reason}) completed enqueued={result}")
+        except asyncio.CancelledError:
+            pass
         except Exception as exc:
             dsx_logging.warning(f"Background delta sync ({reason}) failed: {exc}")
 

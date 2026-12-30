@@ -96,9 +96,11 @@ SharePoint rules match the site URL path followed by the Graph library name, for
 
 ## Monitoring
 
-Set `DSXCONNECTOR_MONITOR: "true"` to poll Graph drive deltas for enabled protected scopes in monitor mode. `DSXCONNECTOR_SP_MONITOR_INTERVAL_SECONDS` defaults to 30. Tenant mode does not use the legacy single-library webhook path and does not perform a connector-wide full scan.
+**Use delta polling, not webhooks.** Set `DSXCONNECTOR_MONITOR: "true"` to poll Graph drive deltas for enabled protected scopes in monitor mode. `DSXCONNECTOR_SP_MONITOR_INTERVAL_SECONDS` defaults to 30. Tenant mode does not use the legacy single-library webhook path and does not perform a connector-wide full scan.
 
 The first delta checkpoint establishes a baseline without scanning historical files. Run an explicit scope scan for baseline coverage. Subsequent eligible changes enqueue scans only for matching protected folders. Delivery is at least once: retries can repeat work. Persist `DSXCONNECTOR_DATA_DIR` to retain checkpoints across restarts. Run a single connector process/replica for this monitor; distributed checkpoint ownership is not implemented.
+
+> **Legacy webhook path.** The `SP_WEBHOOK_*` / `DSXCONNECTOR_SP_WEBHOOK_*` settings implement Microsoft Graph change-notification subscriptions for the older `configured` single-library mode. They require a publicly reachable HTTPS `notificationUrl` (Graph validates it with a handshake), subscription renewal before expiry, and lifecycle handling — operational requirements most deployments cannot satisfy. Treat this path as legacy: it is not the supported monitoring mechanism and is a candidate for removal. Re-enabling webhook-based monitoring is a serious development effort, not a configuration change; use `DSXCONNECTOR_MONITOR` delta polling instead.
 
 Tenant remediation is disabled. The default `configured` inventory mode retains the older single-library configuration using `SP_SITE_PATH`, optional `SP_DRIVE_NAME`, and asset/filter settings; it does not provide tenant discovery. OneDrive currently retains its configured-user-drive boundary.
 

@@ -140,6 +140,26 @@ async def test_full_scan_enqueues(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_derive_item_path_from_parent_reference():
+    data = {
+        "name": "report.pdf",
+        "parentReference": {"path": "/drive/root:/Quarterly/Q1"},
+    }
+    path = await spc._derive_item_path(data, "item-1")
+    assert path == "Quarterly/Q1/report.pdf"
+
+
+@pytest.mark.asyncio
+async def test_derive_item_path_falls_back_to_item_lookup(monkeypatch):
+    async def fake_get_item_path(item_id: str):
+        return "Docs/file.txt"
+
+    monkeypatch.setattr(spc.sp_client, "get_item_path", fake_get_item_path)
+    path = await spc._derive_item_path({}, "item-2")
+    assert path == "Docs/file.txt"
+
+
+@pytest.mark.asyncio
 async def test_full_scan_enqueues_in_batches(monkeypatch):
     async def fake_iter_files_recursive(path: str):
         yield {"id": "1", "name": "a.txt"}

@@ -38,13 +38,31 @@ _STATE_NS = "sp"
 _DELTA_STATE_KEY = "delta:root"
 
 
+def _asset_drive_path() -> str:
+    """Return the configured asset as a drive-relative path (never a URL).
+
+    config.asset is commonly a full SharePoint URL (e.g.
+    https://tenant.sharepoint.com/sites/Site/Shared Documents/folder). Before
+    discovery runs, resolved_asset_base is None and callers must not feed that
+    URL into drive-relative Graph paths — parse it down to the drive path.
+    """
+    raw = (config.asset or "").strip("/")
+    if raw.lower().startswith(("http://", "https://")):
+        try:
+            _, _, _, rel = SharePointClient.parse_sharepoint_web_url(raw)
+            return (rel or "").strip("/")
+        except Exception:
+            return ""
+    return raw
+
+
 def _asset_scope() -> tuple[str, str]:
     """Return (base_path, filter) for the monitored SharePoint scope."""
     if config.resolved_asset_base is not None:
         base = config.resolved_asset_base.strip('/')
         eff_filter = ""
     else:
-        base = (config.asset or "").strip('/')
+        base = _asset_drive_path()
         eff_filter = (config.filter or "").strip('/')
     return base, eff_filter
 
@@ -53,7 +71,7 @@ def _drive_base_path() -> str:
     """Return the drive-relative base path we should enumerate under."""
     if config.resolved_asset_base is not None:
         return config.resolved_asset_base.strip('/')
-    return (config.asset or "").strip('/')
+    return _asset_drive_path()
 
 
 def _resolve_requested_item_action(scan_request: ScanRequestModel) -> tuple[ItemActionEnum, str | None, str | None]:

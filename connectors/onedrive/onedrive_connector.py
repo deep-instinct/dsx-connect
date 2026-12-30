@@ -201,7 +201,7 @@ async def _reset_delta_cursor_baseline() -> Optional[str]:
         return None
     if cursor:
         await _kv_put(_DELTA_STATE_KEY, cursor)
-        dsx_logging.info("OneDrive delta cursor re-baselined (historical items not enqueued).")
+        dsx_logging.info("OneDrive delta cursor baseline established (historical items not enqueued).")
     return cursor
 
 

@@ -65,6 +65,10 @@ class OneDriveClient(MSGraphClientBase):
             raise RuntimeError("Drive not resolved")
         return self._drive_resource
 
+    async def graph_token(self) -> str:
+        """Expose Graph token for subscription helpers."""
+        return await self.get_access_token()
+
     async def inventory(self):
         """Build a request-local inventory adapter without mutating scan configuration."""
         from shared.graph.drive_inventory import DriveInventory, InventoryInputError

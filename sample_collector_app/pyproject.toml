@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-desktop = ["pywebview>=6.2,<7", "pyinstaller>=6.11,<7", "Pillow==11.3.0"]
+desktop = ["pywebview>=6.2,<7", "pyinstaller>=6.11,<7", "Pillow==13.0.0"]
 dev = ["pytest>=8", "build>=1"]
 
 [project.scripts]
